@@ -29,23 +29,43 @@ Operations that can be performed on the alias file:
 Initial implementation supports `add` only. Protocol should
 accommodate other verbs without redesign.
 
-## Hash-Based Verification
+## Conflict Detection
 
-To detect unexpected divergence between servers:
+Before accepting an `add` operation, check that the alias doesn't
+already exist in any alias source:
+
+- `/etc/postfix/auto_aliases` (the managed file)
+- `/etc/aliases` (system aliases)
+- Any other alias sources Postfix is configured to use
+
+If conflict found, reject with details:
+- Which file contains the existing alias
+- Creation date and description (if from auto_aliases)
+
+This is a read-only check. The program never modifies files other
+than auto_aliases.
+
+The list of files to check should be configurable.
+
+## Sync Verification
+
+To detect unexpected divergence between the two servers' auto_aliases
+files:
 
 1. Initiating server reads and normalizes its alias file
 2. Computes SHA-256 hash of normalized content
-3. Sends to remote: expected hash + operation(s) to apply
-4. Remote normalizes its file, computes hash
-5. If hashes match: apply operation(s), respond success
-6. If hashes mismatch: reject, alert administrator
+3. Applies the change locally, producing new file content
+4. Sends to remote: expected hash + new file content
+5. Remote normalizes its current file, computes hash
+6. If hashes match: accept new file content, respond success
+7. If hashes mismatch: reject, alert administrator
 
 This catches:
 - Manual edits on one server
 - Failed previous syncs
 - File corruption
 
-Mismatches require manual resolution.
+Mismatches require manual resolution by the administrator.
 
 ## Normalization
 
@@ -86,3 +106,4 @@ How servers communicate is not yet specified. Likely:
 - Admin notification mechanism (email? log? both?)
 - Transport protocol details
 - CLI interface design
+- Which alias sources to check for conflicts (configurable list)
