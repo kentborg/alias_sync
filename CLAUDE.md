@@ -14,7 +14,7 @@ Dovecot, geographically separated for reduncancy. Both are live to
 send and receive e-mail, and I use the Dovecot sync feature to keep
 the mailboxes synchronized.
 
-Note: At some point I intent to replace Dovecot with another IMAP
+Note: At some point I intent to replace Dovecot with a different IMAP
 server, I don't want to do anything that will lock me into Dovecot. (I
 don't this is likely to be a problem, but I want to make sure.
 
@@ -26,38 +26,23 @@ I please.
 This project is software to make it easy for my (very few) users to
 create new aliases, on-the-fly.
 
+### Limitation
+
+Though the two servers are redundant and expected to be able to
+operate independently, this feature will (at least initially) only
+work when both servers are up and running and can communite with each
+other.
+
 ### Mechanisms
 
-At lease initially this will be by sending a specially formatted
+At least initially this will be by sending a specially formatted
 e-mail to a special e-mail address. This special e-mail can be sent to
 either server.
 
 That special address is aliased to run a program that interpretes and
-validates the e-mail, and creates a new alias locally. This software
-also creates a matching alias on the other server, synchronizing the
-aliases between the two servers.
-
-Successfully adding an alias will be confirmed by sending an e-mail to
-that new alias. An attempt to add an alias can fail, in which case an
-error e-mail is sent to the user.
-
-### Synchronization
-
-Because a server might be offline when a new alias is created, the
-other server needs to be synchronized once it is again reachable.
-Because my portion of the internet might be partitioned, with both
-servers staying alive but not able to reach each other, the
-synchronization needs to be able to handle split-brain changes made to
-both sides.
-
-The limited nature of the kinds of changes possible in this system
-should make synchronization easier. Maybe the only possible conflict
-is two users trying to claim the same global alias, in that case a
-temporary resolution might be to direct e-mail sent to that alias to
-all of the users trying to use it, while also complaining to some
-human to manually fix it. The users of these servers are essentiall
-all family, the security risk of sending e-mail too broadly is
-limited.
+validates the e-mail, and creates a new alias locally and communicates
+with the other server for it to create the alias. If either fails it
+turns into a no-op, and the user will get back an error.
 
 ### Security
 
@@ -74,8 +59,9 @@ NOTE: It might be possible to secure this e-mail mechanism by
 verifying that the special e-mail originated over an SSL connection to
 the companion IMAP server.
 
-NOTE: Do not push this to a public repository until insecure e-mail
-based alias creation has been replaced with something much more secure.
+NOTE: Do not push this to any public repository until insecure e-mail
+based alias creation has been replaced with something much more
+secure.
 
 TODO: Once a more secure mechanism has been created, remove insecure
 e-mail based alias creation.
@@ -94,14 +80,18 @@ this project, and will be used in addition to `/etc/aliases`.
 
 This new file's syntax will be a legitimate alias file, but it will
 follow a strict convention to have comment lines adjacent to the alias
-lines to provide metainformation, such as a comment, date,
-synchronization/merge status, etc. I expect this "comment" will be
-serialized to and from Rust, so it can store other information—though
-simple data, of limited size, not arbitrary binary data. I want this
-to be compact, human readable and editable. I also want it to be
-extensible, so new entries with different metadata will be compatible
-with previous entries.
+lines to provide metainformation, such as a comment, date, etc. I
+expect this "comment" will be serialized to and from Rust, so it can
+store other information—though simple data, of limited size, not
+arbitrary binary data. I want this to be compact, human readable and
+editable. I also want it to be extensible, so new entries with
+different metadata will be compatible with previous entries.
 
+## Organizing Work
+
+TODO: Investigate whether I want to use beads (`bd`)? I think not now,
+      the fact that two different users (claude and kentborg) would be
+      using beads, sounds like too much confusion, for now.
 
 ## Core Architecture Principles
 
@@ -179,6 +169,9 @@ rust-project/
 - **Binary targets**: Place in `src/bin/` for additional executables
 
 ## Code Style & Standards
+
+ - Standard Rust formatting (rustfmt)
+ - Rust edition 2024
 
 ### Documentation
 - **Rustdoc comments**: Use `///` for public API documentation
