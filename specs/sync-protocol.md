@@ -106,4 +106,5 @@ How servers communicate is not yet specified. Likely:
 - Admin notification mechanism (email? log? both?)
 - Transport protocol details
 - CLI interface design
-- Which alias sources to check for conflicts (configurable list)
+- Which alias sources to check for conflicts (configurable list), is
+  there a way we could ask Postfix what alias files it is using?
