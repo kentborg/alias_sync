@@ -85,3 +85,6 @@ dev/
 # Added by cargo
 
 /target
+
+# emacs backup files
+*~

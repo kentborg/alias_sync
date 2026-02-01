@@ -2,7 +2,106 @@
 
 ## Project Overview
 
-This template provides a foundation for developing Rust applications with Claude Code assistance. It includes best practices for project structure, code organization, testing, and documentation that align with Rust idioms and ecosystem conventions.
+This is my first Claude Code project, I might need more help than
+usual.
+
+The project will be written in Rust.
+
+### Background
+
+I run my own personal e-mail, on two servers, running Postfix and
+Dovecot, geographically separated for reduncancy. Both are live to
+send and receive e-mail, and I use the Dovecot sync feature to keep
+the mailboxes synchronized.
+
+Note: At some point I intent to replace Dovecot with another IMAP
+server, I don't want to do anything that will lock me into Dovecot. (I
+don't this is likely to be a problem, but I want to make sure.
+
+### Project
+
+Because I control my own domains, I can have custom e-mail aliases as
+I please. 
+
+This project is software to make it easy for my (very few) users to
+create new aliases, on-the-fly.
+
+### Mechanisms
+
+At lease initially this will be by sending a specially formatted
+e-mail to a special e-mail address. This special e-mail can be sent to
+either server.
+
+That special address is aliased to run a program that interpretes and
+validates the e-mail, and creates a new alias locally. This software
+also creates a matching alias on the other server, synchronizing the
+aliases between the two servers.
+
+Successfully adding an alias will be confirmed by sending an e-mail to
+that new alias. An attempt to add an alias can fail, in which case an
+error e-mail is sent to the user.
+
+### Synchronization
+
+Because a server might be offline when a new alias is created, the
+other server needs to be synchronized once it is again reachable.
+Because my portion of the internet might be partitioned, with both
+servers staying alive but not able to reach each other, the
+synchronization needs to be able to handle split-brain changes made to
+both sides.
+
+The limited nature of the kinds of changes possible in this system
+should make synchronization easier. Maybe the only possible conflict
+is two users trying to claim the same global alias, in that case a
+temporary resolution might be to direct e-mail sent to that alias to
+all of the users trying to use it, while also complaining to some
+human to manually fix it. The users of these servers are essentiall
+all family, the security risk of sending e-mail too broadly is
+limited.
+
+### Security
+
+Initially security for creating aliases will be weak, mostly through
+obscutity, but not nonexistent:
+
+ - The format won't be public. (Obscurity.)
+ - The operation will be limited to creating a new alias. Previous
+   aliases can't be hijacked.
+ - The e-mail will need to come from the user who will be the
+   recipient of this alias.
+
+NOTE: It might be possible to secure this e-mail mechanism by
+verifying that the special e-mail originated over an SSL connection to
+the companion IMAP server.
+
+NOTE: Do not push this to a public repository until insecure e-mail
+based alias creation has been replaced with something much more secure.
+
+TODO: Once a more secure mechanism has been created, remove insecure
+e-mail based alias creation.
+
+Security for the two servers talking to each other will be much
+greater, probably using public keys to establish SSL connections.
+
+### Postfix Integration
+
+The normal location for alias information is `/etc/aliases` (and then
+a database built from that via `postalias`). I have an existing file
+there, I don't want to interfere with that.
+
+Instead I will be creating a new alias file that will only be used for
+this project, and will be used in addition to `/etc/aliases`.
+
+This new file's syntax will be a legitimate alias file, but it will
+follow a strict convention to have comment lines adjacent to the alias
+lines to provide metainformation, such as a comment, date,
+synchronization/merge status, etc. I expect this "comment" will be
+serialized to and from Rust, so it can store other information—though
+simple data, of limited size, not arbitrary binary data. I want this
+to be compact, human readable and editable. I also want it to be
+extensible, so new entries with different metadata will be compatible
+with previous entries.
+
 
 ## Core Architecture Principles
 
