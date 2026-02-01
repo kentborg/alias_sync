@@ -45,7 +45,13 @@ If conflict found, reject with details:
 This is a read-only check. The program never modifies files other
 than auto_aliases.
 
-The list of files to check should be configurable.
+Postfix can be queried for its configured alias sources:
+
+    postconf alias_maps
+
+This returns the list of sources Postfix consults when delivering
+mail, which can be parsed to determine which files to check for
+conflicts.
 
 ## Sync Verification
 
@@ -106,5 +112,3 @@ How servers communicate is not yet specified. Likely:
 - Admin notification mechanism (email? log? both?)
 - Transport protocol details
 - CLI interface design
-- Which alias sources to check for conflicts (configurable list), is
-  there a way we could ask Postfix what alias files it is using?
