@@ -36,11 +36,6 @@ the assumption that the administrator *is* the one using the CLI).
 |  | Sync Client |  |<---  mutual   ---->|  | Sync Server |  |
 |  | (initiator) |  |      auth          |  | (responder) |  |
 |  +-------------+  |                    |  +-------------+  |
-|        |          |                    |        |          |
-|  +-------------+  |                    |                   |
-|  | Watchdog    |  |                    |                   |
-|  | (recovery)  |  |                    |                   |  <- should match
-|  +-------------+  |                    |                   |
 +-------------------+                    +-------------------+
 ```
 
@@ -106,7 +101,7 @@ be out of date.
 
 Our approach: **make B's handling idempotent**. If A's transaction fails
 partway through, A simply retries. B checks if the change was already
-applied, and responds accordingly. 
+applied, and responds accordingly.
 
 This works because:
 
@@ -300,18 +295,9 @@ Human retry timing provides natural randomization, breaking the deadlock.
 
 ## Failure Recovery
 
-### Failure Scenarios
-
-| Failure Point                | A's Disk State | B's State         | Recovery                               |
-|------------------------------|----------------|-------------------|----------------------------------------|
-| Before SENT                  | staged file    | unchanged         | User must retry                        |
-| After SENT, B didn't receive | sent file      | unchanged         | Watchdog resends, B applies normally   |
-| After SENT, B committed      | sent file      | has new content   | Watchdog resends, B says `already_done`|
-| After A received response    | sent file      | has new content   | A completes commit on restart          |
-
 ### Key Insight: Idempotent Recovery
 
-Because B's handling is idempotent, A's recovery strategy is simple:
+Because B's handling is idempotent, recovery is conceptually simple:
 **If sent file exists, resend it.**
 
 B will respond:
@@ -321,20 +307,28 @@ B will respond:
 
 Either `committed` or `already_done` means A should commit locally.
 
-### Recovery Protocol
+### Failure Scenarios
 
-The watchdog each server periodically checks for stale state:
+| Failure Point                | A's Disk State | B's State       | Recovery                    |
+|------------------------------|----------------|-----------------|-----------------------------|
+| Before SENT                  | staged file    | unchanged       | User must retry             |
+| After SENT, B didn't receive | sent file      | unchanged       | Resend, B applies normally  |
+| After SENT, B committed      | sent file      | has new content | Resend, B says `already_done` |
+| After A received response    | sent file      | has new content | A commits locally           |
 
-```
-every 1 minute:
-    if sent_file exists
-       AND sent_file.age > 5 minutes
-       AND no sync client process running:
+### Communication Error (code still running)
 
-        invoke sync client with --recovery flag
-```
+If the transaction fails due to a communication error (timeout, connection
+dropped, etc.), the code is still running and can handle the error.
 
-The recovery client simply reads the sent file and resends the transaction.
+Retry behavior: TBD
+
+### Crash Recovery (code not running)
+
+If the initiator crashes mid-transaction, a `sent` file may be left on disk.
+This must be resolved before or during the next transaction attempt.
+
+Recovery mechanism: TBD
 
 ## Batching (Future)
 
@@ -364,12 +358,10 @@ Same format as staged file. Presence indicates transaction in flight.
 
 ## Timing Parameters
 
-| Parameter            | Default    | Description                                         |
-|----------------------|------------|-----------------------------------------------------|
-| `connect_timeout`    | 30 seconds | TCP connection timeout                              |
-| `request_timeout`    | 60 seconds | Full transaction timeout                            |
-| `watchdog_interval`  | 1 minute   | How often watchdog checks for stale state           |
-| `stale_threshold`    | 5 minutes  | Sent file age before watchdog triggers recovery     |
+| Parameter            | Default    | Description                 |
+|----------------------|------------|-----------------------------|
+| `connect_timeout`    | 30 seconds | TCP connection timeout      |
+| `request_timeout`    | 60 seconds | Full transaction timeout    |
 
 ## Security Considerations
 
@@ -383,6 +375,8 @@ Same format as staged file. Presence indicates transaction in flight.
 - Exact normalization rules
 - Admin notification mechanism (email? log? both?)
 - CLI interface design
+- Retry behavior on communication error
+- Crash recovery mechanism
 
 ## Revision History
 
@@ -392,3 +386,4 @@ Same format as staged file. Presence indicates transaction in flight.
 | 2025-02-02 | 0.2     | Added detailed interlocking state tables, failure recovery paths, collision handling                 |
 | 2025-02-02 | 0.3     | Merged specs, incorporated corrections: whole-file sync (not verbs), Postfix query for alias sources |
 | 2025-02-02 | 0.4     | Simplified: idempotent B handling, removed last_commit/unacked tracking, recovery is just resend     |
+| 2025-02-02 | 0.5     | Removed watchdog; retry and crash recovery now TBD                                                   |
