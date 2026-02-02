@@ -16,7 +16,8 @@ the assumption that the administrator *is* the one using the CLI).
 
 ## Goals
 
-- **Atomicity**: Either both servers have the alias or neither does (with bounded inconsistency window)
+- **Atomicity**: Either both servers have the alias or neither does
+  (with bounded inconsistency window)
 - **Consistency**: Servers converge to the same state
 - **Durability**: Committed transactions survive crashes
 - **Simplicity**: Minimal state, human-triggered retry on collision
@@ -33,8 +34,8 @@ the assumption that the administrator *is* the one using the CLI).
 |  +-------------+  |                    |  +-------------+  |
 |        |          |                    |        |          |
 |  +-------------+  |      TLS/TCP       |  +-------------+  |
-|  | Sync Client |  |<---  mutual   ---->|  | Sync Server |  |
-|  | (initiator) |  |      auth          |  | (responder) |  |
+|  | Sync Client |  |<---  mutual   ---->|  | Sync Client |  |
+|  | and Server  |  |      auth          |  | and Server  |  |
 |  +-------------+  |                    |  +-------------+  |
 +-------------------+                    +-------------------+
 ```
