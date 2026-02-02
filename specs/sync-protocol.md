@@ -6,6 +6,12 @@ Both mail servers maintain identical alias files. Changes must be
 applied to both servers atomically - if either fails, the operation
 fails and the administrator is alerted.
 
+CORRECTION: In some cases the request is given an error that says to
+retry. The administrator is only notified we hit a case that cannot be
+handled, the administrator is only notified of errors from user
+requests (special e-mail), not errors from CLI usage (on the
+assumption that the administrator *is* the one using the CLI).
+
 ## Entry Points
 
 **Email-triggered** (initial implementation):
@@ -28,6 +34,9 @@ Operations that can be performed on the alias file:
 
 Initial implementation supports `add` only. Protocol should
 accommodate other verbs without redesign.
+
+CORRECTION: Not "Prorocol should" but "Design should", the protocol
+between servers communicates the whole file's new value, not verbs.
 
 ## Conflict Detection
 
@@ -53,7 +62,12 @@ This returns the list of sources Postfix consults when delivering
 mail, which can be parsed to determine which files to check for
 conflicts.
 
+CORRECTION: Do not list alias files here, we will query Postfix
+instead, including erroring if our "auto_aliases" file isn't one of
+them.
+
 ## Sync Verification
+
 
 To detect unexpected divergence between the two servers' auto_aliases
 files:
@@ -91,6 +105,9 @@ For CLI operations:
 - Reduces latency for multi-edit sessions
 
 Email-triggered operations don't batch - each email is one `add`.
+
+CORRECTION: "sends batch + expected hash" should be "sends complete
+file + expected hash". We don't send verbs, we sent the whole file.
 
 ## Failure Handling
 
