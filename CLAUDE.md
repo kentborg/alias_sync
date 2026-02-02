@@ -49,6 +49,31 @@ just check      # Quick syntax check without building
 just ci         # Run all CI checks (fmt-check, lint, test, doc-check)
 ```
 
+## Directory Structure
+
+```
+rust-project/
+├── src/               # Source code
+│   ├── main.rs        # Binary entry point
+│   ├── lib.rs         # Library entry point
+│   ├── bin/           # Additional binary targets
+│   ├── modules/       # Application modules
+│   │   ├── mod.rs
+│   │   ├── config.rs
+│   │   └── utils.rs
+│   └── tests/         # Integration tests
+├── specs/             # Design specifications
+├── tests/             # Additional integration tests
+├── benches/           # Benchmarks
+├── examples/          # Usage examples
+├── docs/              # Documentation
+├── assets/            # Static assets
+├── target/            # Build artifacts (gitignored)
+├── Cargo.toml         # Project manifest
+├── Cargo.lock         # Dependency lock file
+└── README.md          # Project documentation
+```
+
 ## Project Standards
 
 - Rust edition 2024
