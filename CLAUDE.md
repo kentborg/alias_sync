@@ -55,3 +55,9 @@ just ci         # Run all CI checks (fmt-check, lint, test, doc-check)
 - Use `anyhow`/`thiserror` for error handling (no `unwrap()` in production)
 - Use `tracing` for structured logging
 - Use `serde` for serialization (metadata in alias files)
+
+## Output Preferences
+
+- Minimize code blocks and complex formatting
+- Plain text preferred; terminal has color issues
+
