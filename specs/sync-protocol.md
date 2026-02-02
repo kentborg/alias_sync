@@ -100,9 +100,9 @@ everything and sends it to the responder (B). B checks it is okay. If
 it is, B commits it, tells A it has committed, and when A hears that,
 A also commits. Now we are consistent.
 
-There there is a failure window: What if there is a problem between
-when B commits and when A gets a confirmation and also commits? Server
-A will be out of date.
+There is a failure window: What if there is a problem between when B
+commits and when A gets a confirmation and also commits? Server A will
+be out of date.
 
 Our approach: **make B's handling idempotent**. If A's transaction fails
 partway through, A simply retries. B checks if the change was already
