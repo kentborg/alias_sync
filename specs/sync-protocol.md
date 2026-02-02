@@ -33,14 +33,14 @@ the assumption that the administrator *is* the one using the CLI).
 |  +-------------+  |                    |  +-------------+  |
 |        |          |                    |        |          |
 |  +-------------+  |      TLS/TCP       |  +-------------+  |
-|  | Sync Client |<-|----  mutual  ---->|  | Sync Server |  |
-|  | (initiator) |  |      auth         |  | (responder) |  |
+|  | Sync Client |<-|----  mutual   ---->|  | Sync Server |  |
+|  | (initiator) |  |      auth          |  | (responder) |  |
 |  +-------------+  |                    |  +-------------+  |
 |        |          |                    |        |          |
-|  +-------------+  |                    |  +-------------+  |
-|  | Watchdog    |  |                    |  | Watchdog    |  |
-|  | (recovery)  |  |                    |  | (optional)  |  |
-|  +-------------+  |                    |  +-------------+  |
+|  +-------------+  |                    |                   |
+|  | Watchdog    |  |                    |                   |
+|  | (recovery)  |  |                    |                   |
+|  +-------------+  |                    |                   |
 +-------------------+                    +-------------------+
 ```
 
@@ -90,17 +90,46 @@ If conflict found, reject with details:
 This is a read-only check. The program never modifies files other than
 auto_aliases.
 
-## Sync Verification
+## Protocol Summary
 
-To detect unexpected divergence between the two servers' auto_aliases files:
+This is a symmetric system: either server can be the initiator.
 
-1. Initiating server reads and normalizes its alias file
-2. Computes SHA-256 hash of normalized content
-3. Applies the change locally, producing new file content
-4. Sends to remote: expected hash + complete new file content
-5. Remote normalizes its current file, computes hash
-6. If hashes match: accept new file content, respond success
-7. If hashes mismatch: reject, alert administrator
+It is a simplified two-phase commit where the initiator (A) prepares
+everything and sends it to the responder (B). B checks it is okay. If
+it is, B commits it, tells A it has committed, and when A hears that,
+A also commits. Now we are consistent.
+
+The failure window: What if there is a problem between when B commits
+and when A finds out and also commits? Server A will be out of date.
+
+Our approach: **make B's handling idempotent**. If A's transaction fails
+partway through, A simply retries. B checks if the change was already
+applied, and responds accordingly.
+
+## Sync Verification and Idempotent Handling
+
+When A sends a transaction:
+
+1. A reads and normalizes its alias file
+2. A computes SHA-256 hash of normalized content (the "expected hash")
+3. A applies the change locally (in memory), producing new file content
+4. A sends to B: expected_hash + new_file_content
+
+When B receives a transaction:
+
+```
+if hash(B's current file) == hash(new_file_content):
+    respond "already_done"    # Transaction was already applied
+else if hash(B's current file) == expected_hash:
+    apply new_file_content
+    respond "committed"
+else:
+    respond "hash_mismatch"   # Conflict, needs manual resolution
+```
+
+When A receives B's response:
+- "committed" or "already_done": A commits locally (applies new_file_content)
+- "hash_mismatch": Alert administrator, do not commit
 
 This catches:
 - Manual edits on one server
@@ -128,98 +157,66 @@ Normalization rules (to be defined precisely):
 ### Message Framing
 
 ```
-+----------------+------------------+
-| Length (4 bytes, big-endian)     |
-+----------------+------------------+
-| JSON payload (Length bytes)      |
-+----------------------------------+
++-----------------------------------+
+| Length (4 bytes, big-endian)      |
++-----------------------------------+
+| JSON payload (Length bytes)       |
++-----------------------------------+
 ```
 
 ## Transaction States
 
 ### Initiator (A) States
 
-| State | Description | On-Disk Artifact |
-|-------|-------------|------------------|
-| IDLE | No transaction in progress | None |
-| STAGED | Transaction prepared, not yet sent | `staged` file |
-| CONNECTING | Opening TCP to responder | `staged` file |
-| CONNECTED | TCP established, awaiting last_commit | `staged` file |
-| RESOLVING | Processing responder's last_commit | `staged` file (possibly `sent` file from prior crash) |
-| SENDING | Transmitting transaction | `sent` file (moved from `staged`) |
-| WAITING | Awaiting responder's confirmation | `sent` file |
-| CONFIRMING | Received confirmation, committing locally | `sent` file |
-| CLEANUP | Commit done, deleting sent file | `sent` file (briefly) |
+| State      | Description                               | On-Disk Artifact |
+|------------|-------------------------------------------|------------------|
+| IDLE       | No transaction in progress                | None             |
+| STAGED     | Transaction prepared, not yet sent        | `staged` file    |
+| CONNECTING | Opening TCP to responder                  | `staged` file    |
+| SENT       | Request transmitted, awaiting response    | `sent` file      |
+| COMMITTING | Received confirmation, committing locally | `sent` file      |
+| IDLE       | Done, cleaned up                          | None             |
 
 ### Responder (B) States
 
-| State | Description | On-Disk Artifact |
-|-------|-------------|------------------|
-| IDLE | No connection, no pending work | None (or `unacked` flag cleared) |
-| CONNECTED | Inbound connection accepted, sent last_commit | None |
-| PROCESSING | Received request, validating and staging | None |
-| COMMITTED | Committed to disk, sent confirmation | `unacked` flag set |
-| UNACKED | Connection closed, awaiting acknowledgment | `unacked` flag set |
+B is stateless between connections. During a connection:
+
+| State      | Description                        |
+|------------|------------------------------------|
+| CONNECTED  | Inbound connection accepted        |
+| PROCESSING | Received request, checking hashes  |
+| DONE       | Sent response, connection closing  |
+
+Note: B does not need to track "last_commit" or "unacked" state because
+B's handling is idempotent based on file content.
 
 ## Protocol Phases (Normal Operation)
 
-The following table shows the interlocking states of both servers at each phase,
-including observable artifacts and behavior when new requests or connections arrive.
-
 ```
-+-------+-------------+-----------------------------+-------------+-----------------------------+------------------+---------------------+
-| Phase | A's state   | A's details                 | B's state   | B's details                 | New request on A | New TCP from B to A |
-+-------+-------------+-----------------------------+-------------+-----------------------------+------------------+---------------------+
-|   1   | IDLE        | nothing                     | IDLE        | nothing                     | accept           | accept              |
-+-------+-------------+-----------------------------+-------------+-----------------------------+------------------+---------------------+
-|   2   | STAGED      | staged file on disk         | IDLE        | nothing                     | reject           | reject (A busy)     |
-|       |             | contains full transaction   |             |                             | "try again"      | "try again"         |
-+-------+-------------+-----------------------------+-------------+-----------------------------+------------------+---------------------+
-|   3   | CONNECTING  | staged file on disk         | IDLE        | nothing                     | reject           | reject (A busy)     |
-|       |             | TCP SYN in flight           |             |                             | "try again"      | "try again"         |
-+-------+-------------+-----------------------------+-------------+-----------------------------+------------------+---------------------+
-|   4   | CONNECTED   | staged file on disk         | CONNECTED   | inbound TCP open            | reject           | B won't try         |
-|       |             | TCP established             |             | B sends: "last_commit: X"   | "try again"      | (busy)              |
-+-------+-------------+-----------------------------+-------------+-----------------------------+------------------+---------------------+
-|   5   | RESOLVING   | check B's last_commit       | CONNECTED   | waiting                     | reject           | B won't try         |
-|       |             | if A has sent file for X:   |             |                             | "try again"      | (busy)              |
-|       |             |   commit X locally, delete  |             |                             |                  |                     |
-|       |             | if A has sent file for Y:   |             |                             |                  |                     |
-|       |             |   resend Y (B missed it)    |             |                             |                  |                     |
-+-------+-------------+-----------------------------+-------------+-----------------------------+------------------+---------------------+
-|   6   | SENDING     | move staged -> sent file    | CONNECTED   | waiting                     | reject           | B won't try         |
-|       |             | send transaction to B       |             |                             | "try again"      | (busy)              |
-+-------+-------------+-----------------------------+-------------+-----------------------------+------------------+---------------------+
-|   7   | WAITING     | sent file on disk           | PROCESSING  | received request            | reject           | B won't try         |
-|       |             | awaiting B's response       |             | validating, staging         | "try again"      | (busy)              |
-+-------+-------------+-----------------------------+-------------+-----------------------------+------------------+---------------------+
-|   8   | WAITING     | sent file on disk           | COMMITTED   | committed to disk           | reject           | B won't try         |
-|       |             | awaiting B's response       |             | sends: "committed: Y"       | "try again"      | (busy)              |
-|       |             |                             |             | sets unacked flag           |                  |                     |
-+-------+-------------+-----------------------------+-------------+-----------------------------+------------------+---------------------+
-|   9   | CONFIRMING  | received "committed: Y"     | COMMITTED   | unacked flag set            | reject           | B won't try         |
-|       |             | committing locally          |             | connection still open       | "try again"      | (busy)              |
-+-------+-------------+-----------------------------+-------------+-----------------------------+------------------+---------------------+
-|  10   | CLEANUP     | commit done                 | UNACKED     | connection closed           | accept           | B won't try         |
-|       |             | deleting sent file          |             | unacked flag still set      |                  | (busy)              |
-|       |             | closing TCP                 |             | waiting for A to ack        |                  |                     |
-+-------+-------------+-----------------------------+-------------+-----------------------------+------------------+---------------------+
-|  11   | IDLE        | nothing                     | UNACKED     | unacked flag set            | accept           | B won't try         |
-|       |             |                             |             | waiting for A to reconnect  |                  | (busy)              |
-+-------+-------------+-----------------------------+-------------+-----------------------------+------------------+---------------------+
-|  12   | (next conn) | A connects, receives        | IDLE        | A's connection includes     | (normal)         | (normal)            |
-|       |             | "last_commit: Y", already   |             | implicit ack of Y           |                  |                     |
-|       |             | has Y, so just proceeds     |             | B clears unacked flag       |                  |                     |
-+-------+-------------+-----------------------------+-------------+-----------------------------+------------------+---------------------+
++-------+-------------+-----------------------------+-------------+-----------------------------+
+| Phase | A's state   | A's details                 | B's state   | B's details                 |
++-------+-------------+-----------------------------+-------------+-----------------------------+
+|   1   | IDLE        | nothing                     | IDLE        | nothing                     |
++-------+-------------+-----------------------------+-------------+-----------------------------+
+|   2   | STAGED      | staged file on disk         | IDLE        | nothing                     |
+|       |             | contains new file content   |             |                             |
++-------+-------------+-----------------------------+-------------+-----------------------------+
+|   3   | CONNECTING  | staged file on disk         | IDLE        | nothing                     |
+|       |             | TCP SYN in flight           |             |                             |
++-------+-------------+-----------------------------+-------------+-----------------------------+
+|   4   | SENT        | moved staged -> sent file   | CONNECTED   | connection accepted         |
+|       |             | request transmitted         | PROCESSING  | checking hashes             |
++-------+-------------+-----------------------------+-------------+-----------------------------+
+|   5   | SENT        | awaiting response           | PROCESSING  | hash matched expected,      |
+|       |             |                             |             | applying new content        |
++-------+-------------+-----------------------------+-------------+-----------------------------+
+|   6   | COMMITTING  | received "committed"        | DONE        | sent response               |
+|       |             | committing locally          |             |                             |
++-------+-------------+-----------------------------+-------------+-----------------------------+
+|   7   | IDLE        | deleted sent file           | IDLE        | connection closed           |
+|       |             | transaction complete        |             |                             |
++-------+-------------+-----------------------------+-------------+-----------------------------+
 ```
-
-### Key Observations
-
-- **Phases 2-9**: A rejects new local requests (staged or sent file exists)
-- **Phases 4-11**: B rejects incoming TCP from A (busy with connection or unacked)
-- **Phases 2-3**: A rejects incoming TCP from B (staged file exists, A about to initiate)
-- **Phase 10**: A can accept new requests (commit done, just cleaning up)
-- **Phase 11**: B remains busy until A acknowledges via next connection
 
 ## Message Definitions
 
@@ -229,34 +226,24 @@ including observable artifacts and behavior when new requests or connections arr
 ```json
 {
   "type": "transaction",
-  "id": "uuid-v4",
   "expected_hash": "sha256-of-normalized-current-file",
   "new_file_content": "complete new alias file content"
 }
 ```
 
-#### No-Op (Recovery Connection)
-```json
-{
-  "type": "noop"
-}
-```
-
 ### Responder to Initiator
 
-#### Last Commit (sent immediately on connection)
+#### Committed
 ```json
 {
-  "type": "last_commit",
-  "id": "uuid-v4-or-null"
+  "type": "committed"
 }
 ```
 
-#### Committed Confirmation
+#### Already Done
 ```json
 {
-  "type": "committed",
-  "id": "uuid-v4"
+  "type": "already_done"
 }
 ```
 
@@ -277,31 +264,15 @@ When a server has a pending transaction (staged or sent file exists) and receive
 
 It rejects with a "busy" error. The human requestor receives a "please try again later" message.
 
-### Collision Rules by Phase
-
 ```
-+-------+-------------+------------------+---------------------+
-| Phase | A's state   | New request on A | New TCP from B to A |
-+-------+-------------+------------------+---------------------+
-|   1   | IDLE        | accept           | accept              |
-+-------+-------------+------------------+---------------------+
-|   2   | STAGED      | reject           | reject (A busy)     |
-|       |             | "try again"      | "try again"         |
-+-------+-------------+------------------+---------------------+
-|   3   | CONNECTING  | reject           | reject (A busy)     |
-|       |             | "try again"      | "try again"         |
-+-------+-------------+------------------+---------------------+
-|  4-9  | CONNECTED   | reject           | B won't try         |
-|       | through     | "try again"      | (B is busy with     |
-|       | CONFIRMING  |                  |  inbound conn)      |
-+-------+-------------+------------------+---------------------+
-|  10   | CLEANUP     | accept           | B won't try         |
-|       |             |                  | (B has unacked)     |
-+-------+-------------+------------------+---------------------+
-|  11   | IDLE        | accept           | B won't try         |
-|       | (A done,    |                  | (B has unacked)     |
-|       |  B unacked) |                  |                     |
-+-------+-------------+------------------+---------------------+
++----------------+------------------+---------------------+
+| A's state      | New request on A | New TCP from B to A |
++----------------+------------------+---------------------+
+| IDLE           | accept           | accept              |
++----------------+------------------+---------------------+
+| STAGED or SENT | reject           | reject (A busy)     |
+|                | "try again"      | "try again"         |
++----------------+------------------+---------------------+
 ```
 
 ### Deadlock Prevention
@@ -318,66 +289,28 @@ T4: B tries to connect to A -> rejected (A has staged file)
 Resolution: Both users receive "busy, try again" and must retry manually.
 Human retry timing provides natural randomization, breaking the deadlock.
 
-This approach:
-- Avoids deadlock (no retry loops, no priority negotiation)
-- Uses human-initiated retry as natural randomization
-- Keeps state machine simple
-- Collision window is small (both must stage at nearly the same moment)
-
 ## Failure Recovery
 
-### Failure Scenarios by Phase
+### Failure Scenarios
 
-The following table shows what happens when failures occur at each phase,
-the state left on disk, and how recovery proceeds.
+| Failure Point                | A's Disk State | B's State         | Recovery                               |
+|------------------------------|----------------|-------------------|----------------------------------------|
+| Before SENT                  | staged file    | unchanged         | User must retry                        |
+| After SENT, B didn't receive | sent file      | unchanged         | Watchdog resends, B applies normally   |
+| After SENT, B committed      | sent file      | has new content   | Watchdog resends, B says "already_done"|
+| After A received response    | sent file      | has new content   | A completes commit on restart          |
 
-```
-+---------------+------------------+------------------+------------------+----------------------------------------+
-| Failure Point | A's Disk State   | B's Disk State   | Consistent?      | Recovery Action                        |
-+---------------+------------------+------------------+------------------+----------------------------------------+
-| Phase 1       | nothing          | nothing          | YES              | Clean, no action needed                |
-| (IDLE)        |                  |                  |                  |                                        |
-+---------------+------------------+------------------+------------------+----------------------------------------+
-| Phase 2       | staged file      | nothing          | YES              | User must retry (staged file deleted   |
-| (STAGED)      |                  |                  |                  | on crash, or user retries manually)    |
-+---------------+------------------+------------------+------------------+----------------------------------------+
-| Phase 3       | staged file      | nothing          | YES              | User must retry                        |
-| (CONNECTING)  |                  |                  |                  |                                        |
-+---------------+------------------+------------------+------------------+----------------------------------------+
-| Phase 4-5     | staged file      | nothing          | YES              | User must retry                        |
-| (CONNECTED,   |                  |                  |                  |                                        |
-|  RESOLVING)   |                  |                  |                  |                                        |
-+---------------+------------------+------------------+------------------+----------------------------------------+
-| Phase 6       | sent file        | nothing          | YES (but pending)| Watchdog detects stale sent file,      |
-| (SENDING)     |                  |                  |                  | triggers recovery, A resends           |
-+---------------+------------------+------------------+------------------+----------------------------------------+
-| Phase 7       | sent file        | nothing          | YES (but pending)| Watchdog triggers recovery, A resends  |
-| (WAITING,     |                  | (processing but  |                  |                                        |
-|  B processing)|                  |  not committed)  |                  |                                        |
-+---------------+------------------+------------------+------------------+----------------------------------------+
-| Phase 8       | sent file        | committed        | NO - B ahead     | Watchdog triggers recovery,            |
-| (WAITING,     |                  | unacked flag set |                  | B reports last_commit matches,         |
-|  B committed) |                  |                  |                  | A commits locally                      |
-+---------------+------------------+------------------+------------------+----------------------------------------+
-| Phase 9       | sent file        | committed        | NO - B ahead     | Watchdog triggers recovery,            |
-| (CONFIRMING)  |                  | unacked flag set |                  | A commits locally                      |
-+---------------+------------------+------------------+------------------+----------------------------------------+
-| Phase 10      | sent file (brief)| unacked flag set | Transitioning    | A completes cleanup on restart,        |
-| (CLEANUP)     |                  |                  |                  | or watchdog handles it                 |
-+---------------+------------------+------------------+------------------+----------------------------------------+
-| Phase 11      | nothing          | unacked flag set | YES (both have   | Next normal connection clears          |
-| (IDLE/UNACKED)|                  |                  | the data)        | B's unacked flag                       |
-+---------------+------------------+------------------+------------------+----------------------------------------+
-```
+### Key Insight: Idempotent Recovery
 
-### Critical Insight: Failure Direction
+Because B's handling is idempotent, A's recovery strategy is simple:
+**If sent file exists, resend it.**
 
-All inconsistent failure states result in "B committed, A did not commit."
-There is NO scenario where A commits but B does not, because:
-1. A only commits after receiving B's "committed" message
-2. B only sends "committed" after B has durably committed
+B will respond:
+- "committed" if it needed to apply the change
+- "already_done" if it already has the change
+- "hash_mismatch" if something else changed (needs manual intervention)
 
-This predictable failure direction simplifies recovery: A always catches up to B.
+Either "committed" or "already_done" means A should commit locally.
 
 ### Recovery Protocol (A's Watchdog)
 
@@ -392,63 +325,7 @@ every 1 minute:
         invoke sync client with --recovery flag
 ```
 
-### Recovery Connection Flow
-
-```
-+-------+-------------+-----------------------------+-------------+-----------------------------+
-| Phase | A's state   | A's action                  | B's state   | B's action                  |
-+-------+-------------+-----------------------------+-------------+-----------------------------+
-|  F1   | DEAD        | (A crashed, not running)    | UNACKED     | committed transaction Y     |
-|       |             | sent file on disk for Y     |   or IDLE   | (or never received Y)       |
-+-------+-------------+-----------------------------+-------------+-----------------------------+
-|  F2   | WATCHDOG    | watchdog detects:           | UNACKED     | unchanged                   |
-|       | TRIGGERED   |  - sent file exists         |   or IDLE   |                             |
-|       |             |  - age > 5 minutes          |             |                             |
-|       |             |  - no client running        |             |                             |
-+-------+-------------+-----------------------------+-------------+-----------------------------+
-|  F3   | RECOVERY    | watchdog invokes client     | UNACKED     | unchanged                   |
-|       | STARTING    | with --recovery flag        |   or IDLE   |                             |
-|       |             | (no new transaction)        |             |                             |
-+-------+-------------+-----------------------------+-------------+-----------------------------+
-|  F4   | CONNECTED   | client connects to B        | CONNECTED   | B sends "last_commit: ?"    |
-|       |             | sends no new transaction    |             |                             |
-+-------+-------------+-----------------------------+-------------+-----------------------------+
-|  F5a  | RESOLVING   | B says "last_commit: Y"     | CONNECTED   | waiting                     |
-|       |             | matches A's sent file       |             |                             |
-|       |             | A commits Y locally         |             |                             |
-|       |             | A deletes sent file         |             |                             |
-+-------+-------------+-----------------------------+-------------+-----------------------------+
-|  F5b  | RESOLVING   | B says "last_commit: X"     | CONNECTED   | receives Y                  |
-|       |             | does NOT match sent file Y  |             | processes and commits       |
-|       |             | A resends Y from sent file  |             | sends "committed: Y"        |
-+-------+-------------+-----------------------------+-------------+-----------------------------+
-|  F6   | CLEANUP     | transaction resolved        | IDLE        | unacked cleared (if was Y)  |
-|       |             | close connection            |             | or new unacked for Y        |
-|       |             | delete sent file            |             |                             |
-+-------+-------------+-----------------------------+-------------+-----------------------------+
-```
-
-### B's Watchdog (Optional)
-
-B cannot resolve `unacked` state without A connecting. B's watchdog can only:
-- Log a warning if `unacked` flag is stale (e.g., > 1 hour)
-- Alert an operator
-- NOT automatically resolve (A must initiate)
-
-```
-+-------+-------------+-----------------------------+-------------+-----------------------------+
-| Phase | A's state   | A's details                 | B's state   | B's details                 |
-+-------+-------------+-----------------------------+-------------+-----------------------------+
-|  B1   | IDLE        | nothing (or A is down)      | UNACKED     | unacked flag set            |
-|       |  or busy    |                             |             | age > 1 hour (stale)        |
-+-------+-------------+-----------------------------+-------------+-----------------------------+
-|  B2   |             |                             | UNACKED     | B's watchdog logs warning:  |
-|       |             |                             |             | "unacked transaction Y      |
-|       |             |                             |             |  pending for > 1 hour"      |
-|       |             |                             |             | B cannot resolve alone      |
-|       |             |                             |             | A must initiate connection  |
-+-------+-------------+-----------------------------+-------------+-----------------------------+
-```
+The recovery client simply reads the sent file and resends the transaction.
 
 ## Batching (Future)
 
@@ -466,7 +343,6 @@ Email-triggered operations don't batch - each email is one `add`.
 
 ```json
 {
-  "id": "uuid-v4",
   "created": "2025-01-15T10:30:00Z",
   "expected_hash": "sha256-of-current-normalized-file",
   "new_file_content": "complete new alias file content"
@@ -477,26 +353,14 @@ Email-triggered operations don't batch - each email is one `add`.
 
 Same format as staged file. Presence indicates transaction in flight.
 
-### Unacked Flag (`/var/lib/alias-sync/unacked`)
-
-```json
-{
-  "id": "uuid-v4",
-  "committed_at": "2025-01-15T10:30:05Z"
-}
-```
-
-Presence indicates B committed but hasn't received acknowledgment from A.
-
 ## Timing Parameters
 
-| Parameter | Default | Description |
-|-----------|---------|-------------|
-| `connect_timeout` | 30 seconds | TCP connection timeout |
-| `request_timeout` | 60 seconds | Full transaction timeout |
-| `watchdog_interval` | 1 minute | How often watchdog checks for stale state |
-| `stale_threshold` | 5 minutes | Sent file age before watchdog triggers recovery |
-| `unacked_warning` | 1 hour | Unacked flag age before B logs warning |
+| Parameter            | Default    | Description                                         |
+|----------------------|------------|-----------------------------------------------------|
+| `connect_timeout`    | 30 seconds | TCP connection timeout                              |
+| `request_timeout`    | 60 seconds | Full transaction timeout                            |
+| `watchdog_interval`  | 1 minute   | How often watchdog checks for stale state           |
+| `stale_threshold`    | 5 minutes  | Sent file age before watchdog triggers recovery     |
 
 ## Security Considerations
 
@@ -513,8 +377,9 @@ Presence indicates B committed but hasn't received acknowledgment from A.
 
 ## Revision History
 
-| Date | Version | Description |
-|------|---------|-------------|
-| 2025-01-15 | 0.1 | Initial draft |
-| 2025-02-02 | 0.2 | Added detailed interlocking state tables, failure recovery paths, collision handling |
-| 2025-02-02 | 0.3 | Merged specs, incorporated corrections: whole-file sync (not verbs), Postfix query for alias sources, error handling clarifications |
+| Date       | Version | Description                                                                                      |
+|------------|---------|--------------------------------------------------------------------------------------------------|
+| 2025-01-15 | 0.1     | Initial draft                                                                                    |
+| 2025-02-02 | 0.2     | Added detailed interlocking state tables, failure recovery paths, collision handling             |
+| 2025-02-02 | 0.3     | Merged specs, incorporated corrections: whole-file sync (not verbs), Postfix query for alias sources |
+| 2025-02-02 | 0.4     | Simplified: idempotent B handling, removed last_commit/unacked tracking, recovery is just resend |
