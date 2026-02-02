@@ -33,18 +33,19 @@ the assumption that the administrator *is* the one using the CLI).
 |  +-------------+  |                    |  +-------------+  |
 |        |          |                    |        |          |
 |  +-------------+  |      TLS/TCP       |  +-------------+  |
-|  | Sync Client |<-|----  mutual   ---->|  | Sync Server |  |
+|  | Sync Client |  |<---  mutual   ---->|  | Sync Server |  |
 |  | (initiator) |  |      auth          |  | (responder) |  |
 |  +-------------+  |                    |  +-------------+  |
 |        |          |                    |        |          |
 |  +-------------+  |                    |                   |
 |  | Watchdog    |  |                    |                   |
-|  | (recovery)  |  |                    |                   |
+|  | (recovery)  |  |                    |                   |  <- should match
 |  +-------------+  |                    |                   |
 +-------------------+                    +-------------------+
 ```
 
-Both servers are symmetrical—either can receive alias creation requests and initiate sync to the other.
+Both servers are symmetrical—either can receive alias creation
+requests and initiate sync to the other.
 
 ## Entry Points
 
@@ -99,12 +100,19 @@ everything and sends it to the responder (B). B checks it is okay. If
 it is, B commits it, tells A it has committed, and when A hears that,
 A also commits. Now we are consistent.
 
-The failure window: What if there is a problem between when B commits
-and when A finds out and also commits? Server A will be out of date.
+There there is a failure window: What if there is a problem between
+when B commits and when A gets a confirmation and also commits? Server
+A will be out of date.
 
 Our approach: **make B's handling idempotent**. If A's transaction fails
 partway through, A simply retries. B checks if the change was already
-applied, and responds accordingly.
+applied, and responds accordingly. 
+
+This works because:
+
+ - Each server has only one possible client (the other server).
+ - Each client keeps track of attempted transactions and will resolve
+   any pending transaction before attempting a new transaction.
 
 ## Sync Verification and Idempotent Handling
 
@@ -119,7 +127,7 @@ When B receives a transaction:
 
 ```
 if hash(B's current file) == hash(new_file_content):
-    respond "already_done"    # Transaction was already applied
+    respond "already_done"    # Report transaction was already applied
 else if hash(B's current file) == expected_hash:
     apply new_file_content
     respond "committed"
@@ -128,8 +136,9 @@ else:
 ```
 
 When A receives B's response:
-- "committed" or "already_done": A commits locally (applies new_file_content)
-- "hash_mismatch": Alert administrator, do not commit
+- `committed` or `already_done`: A commits locally (applies
+  `new_file_content`)
+- `hash_mismatch`: Alert administrator, do not commit
 
 This catches:
 - Manual edits on one server
@@ -297,7 +306,7 @@ Human retry timing provides natural randomization, breaking the deadlock.
 |------------------------------|----------------|-------------------|----------------------------------------|
 | Before SENT                  | staged file    | unchanged         | User must retry                        |
 | After SENT, B didn't receive | sent file      | unchanged         | Watchdog resends, B applies normally   |
-| After SENT, B committed      | sent file      | has new content   | Watchdog resends, B says "already_done"|
+| After SENT, B committed      | sent file      | has new content   | Watchdog resends, B says `already_done`|
 | After A received response    | sent file      | has new content   | A completes commit on restart          |
 
 ### Key Insight: Idempotent Recovery
@@ -306,15 +315,15 @@ Because B's handling is idempotent, A's recovery strategy is simple:
 **If sent file exists, resend it.**
 
 B will respond:
-- "committed" if it needed to apply the change
-- "already_done" if it already has the change
-- "hash_mismatch" if something else changed (needs manual intervention)
+- `committed` if it needed to apply the change
+- `already_done` if it already has the change
+- `hash_mismatch` if something else changed (needs manual intervention)
 
-Either "committed" or "already_done" means A should commit locally.
+Either `committed` or `already_done` means A should commit locally.
 
-### Recovery Protocol (A's Watchdog)
+### Recovery Protocol
 
-The watchdog runs on A's server side and periodically checks for stale state:
+The watchdog each server periodically checks for stale state:
 
 ```
 every 1 minute:
@@ -377,9 +386,9 @@ Same format as staged file. Presence indicates transaction in flight.
 
 ## Revision History
 
-| Date       | Version | Description                                                                                      |
-|------------|---------|--------------------------------------------------------------------------------------------------|
-| 2025-01-15 | 0.1     | Initial draft                                                                                    |
-| 2025-02-02 | 0.2     | Added detailed interlocking state tables, failure recovery paths, collision handling             |
+| Date       | Version | Description                                                                                          |
+|------------|---------|------------------------------------------------------------------------------------------------------|
+| 2025-01-15 | 0.1     | Initial draft                                                                                        |
+| 2025-02-02 | 0.2     | Added detailed interlocking state tables, failure recovery paths, collision handling                 |
 | 2025-02-02 | 0.3     | Merged specs, incorporated corrections: whole-file sync (not verbs), Postfix query for alias sources |
-| 2025-02-02 | 0.4     | Simplified: idempotent B handling, removed last_commit/unacked tracking, recovery is just resend |
+| 2025-02-02 | 0.4     | Simplified: idempotent B handling, removed last_commit/unacked tracking, recovery is just resend     |
