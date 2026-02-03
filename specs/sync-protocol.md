@@ -61,6 +61,7 @@ Operations that can be performed on the alias file:
 - `add(alias, destination, description)` - create new entry
 - `delete(alias)` - remove entry (future)
 - `modify-destination(alias, new_destination)` - change right-hand side (future)
+- `modify-alias(old_alias, new_alias)` - change left-hand side (future)
 - `modify-comment(alias, new_description)` - change metadata (future)
 
 Initial implementation supports `add` only. The design should accommodate
