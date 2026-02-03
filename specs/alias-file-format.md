@@ -111,7 +111,7 @@ ensures both servers produce identical output for hash comparison.
 ### Metadata Line Rules
 
 - Standard format: `# YYYY-MM-DD — description`
-- No trailing whitespace
+- Not whitespace-normalized (description is user content)
 
 ### Legacy Aliases
 

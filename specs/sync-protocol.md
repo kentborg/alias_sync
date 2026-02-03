@@ -148,16 +148,14 @@ Mismatches require manual resolution by the administrator.
 ## Normalization
 
 Both servers must normalize identically for hash comparison to work.
-Our file is fully normalized on every write. See `alias-file-format.md`
-for detailed rules. Summary:
+See `alias-file-format.md` for detailed rules. Summary:
 
-- Alias lines: RHS targets grouped by type (addresses, files, commands,
-  includes), alphabetized within each group
-- Whitespace: minimal (single space after colon and commas), no trailing
-  whitespace, spaces only (no tabs)
-- Legacy aliases (without metadata): normalized like any other alias
-- Non-functional content (stray comments, extra blank lines): preserved
-  verbatim
+- All alias lines are normalized: RHS targets grouped by type (addresses,
+  files, commands, includes), alphabetized within each group; minimal
+  whitespace (single space after colon and commas), no trailing whitespace,
+  spaces only (no tabs)
+- Metadata comment lines are not whitespace-normalized
+- Other content (stray comments, extra blank lines): preserved verbatim
 
 ## Transport Layer
 
