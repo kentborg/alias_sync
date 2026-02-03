@@ -173,11 +173,11 @@ Normalization rules (to be defined precisely):
 
 ### Initiator (A) States
 
-| State      | Description                               | On-Disk Artifact     |
-|------------|-------------------------------------------|----------------------|
-| IDLE       | No transaction in progress                | None                 |
-| STAGED     | Transaction prepared, not yet sent        | `staged` file        |
-| CONNECTING | Opening TCP to responder                  | `staged` file        |
+| State      | Description                               | On-Disk Artifact       |
+|------------|-------------------------------------------|------------------------|
+| IDLE       | No transaction in progress                | None                   |
+| STAGED     | Transaction prepared, not yet sent        | `staged.PID_xxxx` file |
+| CONNECTING | Opening TCP to responder                  | `staged.PID_xxxx` file |
 | SENT       | Request transmitted, awaiting response    | `sent.PID_xxxx` file |
 | COMMITTING | Received confirmation, committing locally | `sent.PID_xxxx` file |
 | IDLE       | Done, cleaned up                          | None                 |
@@ -384,9 +384,13 @@ Only in the case where the time is up do we do more:
    is wedged, and kill it.,
  - Start a new client process with a null transaction request.
 
-When the client is launched it always checks for an old sent file,
-if there is one it does an atomic rename with its current PID, and
-reattempts that transaction before attempting any new request.
+When the client is launched it first checks for a stale staged file.
+If found, it deletes it (logging a warning) since the transaction never
+reached the remote server and there is no consistency concern.
+
+Then it checks for an old sent file. If there is one it does an atomic
+rename with its current PID, and reattempts that transaction before
+attempting any new request.
 
 If the client crashes during the retry the new request fails badly to
 be interpreted as a retry, and never appears to have even been
@@ -456,3 +460,4 @@ Same format as staged file. Presence indicates transaction in flight.
 | 2026-02-02 | 0.4     | Simplified: idempotent B handling, removed last_commit/unacked tracking, recovery is just resend     |
 | 2026-02-02 | 0.5     | Removed watchdog; retry and crash recovery now TBD                                                   |
 | 2026-02-03 | 0.6     | Added transaction UUIDs for debugging and fleshed out error and edge case handling.                  |
+| 2026-02-03 | 0.7     | Consistent staged.PID_xxxx naming; added stale staged file handling on client startup.               |
