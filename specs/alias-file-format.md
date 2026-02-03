@@ -77,6 +77,47 @@ as `/etc/aliases`. Postfix must be configured to read from this file
 (via `postalias` to build the database).
 
 
+## In-Memory Representation
+
+```rust
+use chrono::NaiveDate;
+
+/// The entire alias file
+pub struct AliasFile {
+    /// Header block (preserved verbatim, includes trailing newlines)
+    pub header: String,
+    /// Entries in file order
+    pub entries: Vec<FileEntry>,
+}
+
+/// A file entry: conforming, legacy alias, or other content
+pub enum FileEntry {
+    /// A well-formed entry (metadata + alias + blank line)
+    Conforming(AliasEntry),
+    /// Alias line without our metadata (legacy/hand-added)
+    LegacyAlias {
+        alias: String,
+        targets: Vec<String>,
+        /// Original line for round-trip preservation
+        raw: String,
+    },
+    /// Non-alias content (comment lines, white space lines, unknown)
+    Other(String),
+}
+
+/// A conforming alias entry
+pub struct AliasEntry {
+    pub date: NaiveDate,
+    pub description: String,
+    pub alias: String,
+    /// Right-hand side - usually one target, but can be multiple
+    pub targets: Vec<String>,
+    /// Reserved for future fields (content after second ` — `)
+    pub extra_fields: Option<String>,
+}
+```
+
+
 ## Parsing Notes
 
 - Comment line always immediately precedes its alias line
