@@ -86,3 +86,56 @@ store other information—though simple data, of limited size, not
 arbitrary binary data. I want this to be compact, human readable and
 editable. I also want it to be extensible, so new entries with
 different metadata will be compatible with previous entries.
+
+## Temporary Storage
+
+Temporary but persistent storage for restarting transactions will be
+in `/var/lib/alias_sync/` (survives a computer crash). 
+
+Note: Program name TBD.
+
+## Configuration
+
+Stable configuration will be in `/etc/alias_sync/`, including mTLS
+keys.
+
+Note: Program name TBD.
+
+## Special User
+
+I would like to create a special user and run as that for most work. I
+would like to drop all unnecessary privileges as soon as
+possible. 
+
+Whether this happens is TBD.
+
+## Single Executable
+
+There will be a single executable. It will be run as a daemon to
+implement the server, it will be invoked by Postfix when a special
+alias creating e-mail arrives, it will be run manually by the
+administrator to use the CLI.
+
+TBD: Whether this will be a multi-call binary on the example of
+Busybox. 
+
+A CLI instance would best live in `/usr/local/sbin`, the Postfix and
+daemon instances could also live there, but maybe it would be better
+to have them be elsewhere, in which case multi-call determined by the
+name of the symbolic link makes sense.
+
+## Daemon Server Instance
+
+Follows standard daemon habits, such as recording its PID in
+`/var/run/alias_sync_server.pid`, probably using the crate `pidlock`.
+
+Note: Program name TBD.
+
+## Non-Daemon Client Instances
+
+Whether invoked by Postfix, a CLI, or some other method, there can be
+only one editing instance of this program running on a given server at
+any one time, so we also need to use something like `pidlock`, on
+`/var/run/alias_sync_client.pid`. 
+
+Note: Program name TBD.
