@@ -178,9 +178,9 @@ Normalization rules (to be defined precisely):
 | IDLE       | No transaction in progress                | None                   |
 | STAGED     | Transaction prepared, not yet sent        | `staged.PID_xxxx` file |
 | CONNECTING | Opening TCP to responder                  | `staged.PID_xxxx` file |
-| SENT       | Request transmitted, awaiting response    | `sent.PID_xxxx` file |
-| COMMITTING | Received confirmation, committing locally | `sent.PID_xxxx` file |
-| IDLE       | Done, cleaned up                          | None                 |
+| SENT       | Request transmitted, awaiting response    | `sent.PID_xxxx` file   |
+| COMMITTING | Received confirmation, committing locally | `sent.PID_xxxx` file   |
+| IDLE       | Done, cleaned up                          | None                   |
 
 ### Responder (B) States
 
@@ -232,7 +232,7 @@ B's handling is idempotent based on file content.
 #### Transaction Request
 ```json
 {
-  "transaction_id": "a newly generated UUID"
+  "transaction_id": "a newly generated UUID",
   "type": "transaction",
   "expected_hash": "sha256-of-normalized-current-file",
   "new_file_content": "complete new alias file content"
@@ -276,24 +276,19 @@ name name of the sent file, for example `sent.PID_75790`.
 
 ## Collision Handling
 
-When a server has a pending transaction (staged or sent file exists)
-and receives either:
-  - A new local alias request, or
-  - An incoming TCP connection from the other server
+When there is a current client request in process (staged or sent
+files exist and the PID is not stale):
 
-It rejects with a "busy" error. The human requestor receives a "please
-try again later" message.
+ - If the server receives an incoming TCP connection reply with
+   "please try again later".
+ - If a new client program is launched with a new request reply with
+   "please try again later". 
 
-```
-+----------------+------------------+---------------------+
-| A's state      | New request on A | New TCP from B to A |
-+----------------+------------------+---------------------+
-| IDLE           | accept           | accept              |
-+----------------+------------------+---------------------+
-| STAGED or SENT | reject           | reject (A busy)     |
-|                | "try again"      | "try again"         |
-+----------------+------------------+---------------------+
-```
+| A's state                | New request on A's client | New TCP from B to A            |
+|--------------------------|---------------------------|--------------------------------|
+| server IDLE, client IDLE | accept                    | accept                         |
+| server or client busy    | reject "try again"        | reject (A is busy) "try again" |
+
 
 ### Deadlock Prevention
 
@@ -461,3 +456,4 @@ Same format as staged file. Presence indicates transaction in flight.
 | 2026-02-02 | 0.5     | Removed watchdog; retry and crash recovery now TBD                                                   |
 | 2026-02-03 | 0.6     | Added transaction UUIDs for debugging and fleshed out error and edge case handling.                  |
 | 2026-02-03 | 0.7     | Consistent staged.PID_xxxx naming; added stale staged file handling on client startup.               |
+| 2026-02-03 | 0.8     | Fixed JSON syntax and table formatting, and clarified collision handling with stale PID conditions.  |
