@@ -79,14 +79,15 @@ Query Postfix for its configured alias sources:
 
 This returns the list of sources Postfix consults when delivering mail.
 Parse this to determine which files to check for conflicts. If our managed
-file (`auto_aliases`) is not in this list, that is an error condition.
+file (`/var/lib/alias_sync/auto_aliases`) is not in this list, that is an
+error condition.
 
 If conflict found, reject with details:
 - Which file contains the existing alias
-- Creation date and description (if from auto_aliases)
+- Creation date and description (if from our file)
 
 This is a read-only check. The program never modifies files other than
-auto_aliases.
+`/var/lib/alias_sync/auto_aliases`.
 
 ## Protocol Summary
 
@@ -147,11 +148,16 @@ Mismatches require manual resolution by the administrator.
 ## Normalization
 
 Both servers must normalize identically for hash comparison to work.
-Normalization rules (to be defined precisely):
+Our file is fully normalized on every write. See `alias-file-format.md`
+for detailed rules. Summary:
 
-- Consistent whitespace and blank lines
-- Consistent field formatting
-- Unknown/unparsed content preserved but in predictable form
+- Alias lines: RHS targets grouped by type (addresses, files, commands,
+  includes), alphabetized within each group
+- Whitespace: minimal (single space after colon and commas), no trailing
+  whitespace, spaces only (no tabs)
+- Legacy aliases (without metadata): normalized like any other alias
+- Non-functional content (stray comments, extra blank lines): preserved
+  verbatim
 
 ## Transport Layer
 
@@ -442,7 +448,6 @@ Same format as staged file. Presence indicates transaction in flight.
 
 ## Open Questions
 
-- Exact normalization rules
 - Admin notification mechanism (email? log? both?)
 - CLI interface design
 
@@ -458,3 +463,4 @@ Same format as staged file. Presence indicates transaction in flight.
 | 2026-02-03 | 0.6     | Added transaction UUIDs for debugging and fleshed out error and edge case handling.                  |
 | 2026-02-03 | 0.7     | Consistent staged.PID_xxxx naming; added stale staged file handling on client startup.               |
 | 2026-02-03 | 0.8     | Fixed JSON syntax and table formatting, and clarified collision handling with stale PID conditions.  |
+| 2026-02-03 | 0.9     | Updated file path to `/var/lib/alias_sync/auto_aliases`; added normalization rules summary.          |
