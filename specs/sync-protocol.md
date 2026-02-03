@@ -338,11 +338,11 @@ If the transaction fails due to a communication error (timeout,
 connection dropped, etc.), the code is still running and we can do
 something about it.
 
-If we are early in the transaction (no "sent" file saved) return an
+If we are early in the transaction (no sent file saved) return an
 error to the user (either via a reply e-mail or CLI message),
 suggesting retrying.
 
-If we have already saved a "sent" file, wait a few seconds, then
+If we have already saved a sent file, wait a few seconds, then
 relaunch a new client transaction with a null request. Let the new
 instance retry.
 
@@ -351,7 +351,7 @@ e-mail. But the details here need to be confirmed.
 
 ### Crash Recovery (code not running)
 
-If the client crashes mid-transaction, a "sent" file may be left on disk.
+If the client crashes mid-transaction, a sent file may be left on disk.
 This must be resolved before or during the next transaction attempt.
 
 #### Recovery Mechanism
@@ -361,19 +361,19 @@ daemon, and a client, which runs when request by some user.
 
 In the case of a client that has died, we need a new client instance
 to retry the transaction. The deamon watches for files appearing in
-that directory and when it sees a "sent" file appear it watches for it
+that directory and when it sees a sent file appear it watches for it
 to either disappear (because the transaction completed) or become
 stale if the client crashes, in that case it launches the new client
-instance when it sees an orphan "sent" file.
+instance when it sees an orphan sent file.
 
-Note the normal case is for a "sent" file to appear and then disappear
+Note the normal case is for a sent file to appear and then disappear
 within a few seconds. For the normal case the daemon should do as
 little as possible:
 
- - Be notified of a new "sent" file, 
+ - Be notified of a new sent file, 
  - set some sort of mechanism to be alerted in a few seconds (start
    out twice as long as a typical successful transaction),
- - be notified that the "sent" file has gone away so cancel the
+ - be notified that the sent file has gone away so cancel the
    previous timed alert mechanism, and we are
    
 …done.
@@ -384,7 +384,7 @@ Only in the case where the time is up do we do more:
    is wedged, and kill it.,
  - Start a new client process with a null transaction request.
 
-When the client is launched it always checks for an old "sent" file,
+When the client is launched it always checks for an old sent file,
 if there is one it does an atomic rename with its current PID, and
 reattempts that transaction before attempting any new request.
 
@@ -396,7 +396,7 @@ Question: What if the other server went away? (Power failures can be
 long.) Spinning in to tight-ish a retry loop seems a bad idea, if
 nothing else we should be logging this and if we retry too frequently
 it will fill logfiles with clutter. Let's have the daemon watch the
-age of the creation (`birth`) timestamp of the "sent" file. If it gets
+age of the creation (`birth`) timestamp of the sent file. If it gets
 too old start to back off on the retry rate. (That timer mechanism
 starts to get longer.) Lets decay out to a maximum of every 5-minutes.
 
