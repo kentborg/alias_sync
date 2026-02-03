@@ -219,7 +219,9 @@ B's handling is idempotent based on file content.
 |       |             | committing locally          |             |                             |
 +-------+-------------+-----------------------------+-------------+-----------------------------+
 |   7   | IDLE        | deleted sent file           | IDLE        | connection closed           |
-|       |             | transaction complete        |             |                             |
+|       |             | transaction complete, send  |             |                             |
+|       |             | a confirmation e-mail to    |             |                             |
+|       |             | the new alias               |             |                             |
 +-------+-------------+-----------------------------+-------------+-----------------------------+
 ```
 
@@ -230,17 +232,26 @@ B's handling is idempotent based on file content.
 #### Transaction Request
 ```json
 {
+  "transaction_id": "a newly generated UUID"
   "type": "transaction",
   "expected_hash": "sha256-of-normalized-current-file",
   "new_file_content": "complete new alias file content"
 }
 ```
 
+I don't think the transaction ID is strictly required, but I expect
+could be useful in debugging.
+
+We also need to PID on the client side for error recovery, but the
+server side doesn't care about this at all, so we store the PID in the
+name name of the sent file, for example `sent.PID_75790`.
+
 ### Responder to Initiator
 
 #### Committed
 ```json
 {
+  "transaction_id": "the UUID from the transaction being acknowledged"
   "type": "committed"
 }
 ```
@@ -248,6 +259,7 @@ B's handling is idempotent based on file content.
 #### Already Done
 ```json
 {
+  "transaction_id": "the UUID from the transaction being acknowledged"
   "type": "already_done"
 }
 ```
@@ -255,6 +267,7 @@ B's handling is idempotent based on file content.
 #### Error
 ```json
 {
+  "transaction_id": "the UUID from the transaction generating the error"
   "type": "error",
   "code": "busy|invalid|hash_mismatch|internal",
   "message": "Human-readable description"
@@ -263,11 +276,13 @@ B's handling is idempotent based on file content.
 
 ## Collision Handling
 
-When a server has a pending transaction (staged or sent file exists) and receives either:
-- A new local alias request, or
-- An incoming TCP connection from the other server
+When a server has a pending transaction (staged or sent file exists)
+and receives either:
+  - A new local alias request, or
+  - An incoming TCP connection from the other server
 
-It rejects with a "busy" error. The human requestor receives a "please try again later" message.
+It rejects with a "busy" error. The human requestor receives a "please
+try again later" message.
 
 ```
 +----------------+------------------+---------------------+
@@ -310,26 +325,80 @@ Either `committed` or `already_done` means A should commit locally.
 
 ### Failure Scenarios
 
-| Failure Point                | A's Disk State | B's State       | Recovery                    |
-|------------------------------|----------------|-----------------|-----------------------------|
-| Before SENT                  | staged file    | unchanged       | User must retry             |
-| After SENT, B didn't receive | sent file      | unchanged       | Resend, B applies normally  |
+| Failure Point                | A's Disk State | B's State       | Recovery                      |
+|------------------------------|----------------|-----------------|-------------------------------|
+| Before SENT                  | staged file    | unchanged       | User must retry               |
+| After SENT, B didn't receive | sent file      | unchanged       | Resend, B applies normally    |
 | After SENT, B committed      | sent file      | has new content | Resend, B says `already_done` |
-| After A received response    | sent file      | has new content | A commits locally           |
+| After A received response    | sent file      | has new content | A commits locally             |
 
 ### Communication Error (code still running)
 
-If the transaction fails due to a communication error (timeout, connection
-dropped, etc.), the code is still running and can handle the error.
+If the transaction fails due to a communication error (timeout,
+connection dropped, etc.), the code is still running and we can do
+something about it.
 
-Retry behavior: TBD
+If we are early in the transaction (no `sent` file saved) return an
+error to the user (either via a reply e-mail or CLI message),
+suggesting retrying.
+
+If we have already saved a `sent` file, wait a few seconds, then
+relaunch a new client transaction with a null request. Let the new
+instance retry.
+
+Note: I think `stderr` text returned to Postfix gets put in a reply
+e-mail. But the details here need to be confirmed.
 
 ### Crash Recovery (code not running)
 
-If the initiator crashes mid-transaction, a `sent` file may be left on disk.
+If the client crashes mid-transaction, a `sent` file may be left on disk.
 This must be resolved before or during the next transaction attempt.
 
-Recovery mechanism: TBD
+#### Recovery Mechanism
+
+This code runs in two modes. A server, which is always running as a
+daemon, and a client, which runs when request by some user.
+
+In the case of a client that has died, we need a new client instance
+to retry the transaction. The deamon watches for files appearing in
+that directory and when it sees a `sent` file appear it watches for it
+to either disappear (because the transaction completed) or become
+stale if the client crashes, in that case it launches the new client
+instance when it sees an orphan `sent` file.
+
+Note the normal case is for a `sent` file to appear and then disappear
+within a few seconds. For the normal case the daemon should do as
+little as possible:
+
+ - Be notified of a new `sent` file, 
+ - set some sort of mechanism to be alerted in a few seconds (start
+   out twice as long as a typical successful transaction),
+ - be notified that the `sent` file has gone away so cancel the
+   previous timed alert mechanism, and we are
+   
+…done.
+
+Only in the case where the time is up do we do more:
+
+ - Check if a process with that PID is still running, if so presume it
+   is wedged, and kill it.,
+ - Start a new client process with a null transaction request.
+
+When the client is launched it always checks for an old `sent` file,
+if there is one it does an atomic rename with its current PID, and
+reattempts that transaction before attempting any new request.
+
+If the client crashes during the retry the new request fails badly to
+be interpreted as a retry, and never appears to have even been
+attempted.
+
+Question: What if the other server went away? (Power failures can be
+long.) Spinning in to tight-ish a retry loop seems a bad idea, if
+nothing else we should be logging this and if we retry too frequently
+it will fill logfiles with clutter. Let's have the daemon watch the
+age of the creation (`birth`) timestamp of the `sent` file. If it gets
+too old start to back off on the retry rate. (That timer mechanism
+starts to get longer.) Lets decay out to a maximum of every 5-minutes.
 
 ## Batching (Future)
 
@@ -343,7 +412,7 @@ Email-triggered operations don't batch - each email is one `add`.
 
 ## File Formats
 
-### Staged File (`/var/lib/alias-sync/staged`)
+### Staged File (`staged`)
 
 ```json
 {
@@ -353,7 +422,7 @@ Email-triggered operations don't batch - each email is one `add`.
 }
 ```
 
-### Sent File (`/var/lib/alias-sync/sent`)
+### Sent File (`sent`)
 
 Same format as staged file. Presence indicates transaction in flight.
 
@@ -376,8 +445,6 @@ Same format as staged file. Presence indicates transaction in flight.
 - Exact normalization rules
 - Admin notification mechanism (email? log? both?)
 - CLI interface design
-- Retry behavior on communication error
-- Crash recovery mechanism
 
 ## Revision History
 
