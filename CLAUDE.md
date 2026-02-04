@@ -86,3 +86,4 @@ rust-project/
 - Minimize code blocks and complex formatting
 - Plain text preferred; terminal has color issues
 
+- Never make git commits unless told to.
