@@ -82,6 +82,10 @@ env/
 local/
 dev/
 
+# Data directory (debug filesystems, test data, etc.)
+# Use `just init-test` to create debug_filesystems/
+data/
+
 # Added by cargo
 
 /target

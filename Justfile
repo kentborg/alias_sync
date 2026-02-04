@@ -19,9 +19,23 @@ alias l := lint
 
 # === DEVELOPMENT ===
 
-# Run the project in development mode
+# Run the project in development mode (uses server-a)
 dev:
-    cargo run
+    cargo run -- --base-path ./data/debug_filesystems/server-a
+
+# Run test instance A (port 8001, peers with B)
+dev-a:
+    cargo run -- --base-path ./data/debug_filesystems/server-a
+
+# Run test instance B (port 8002, peers with A)
+dev-b:
+    cargo run -- --base-path ./data/debug_filesystems/server-b
+
+# Initialize both debug filesystem directories with configs
+init-test:
+    cargo run -- --base-path ./data/debug_filesystems/server-a --init --listen-port 8001 --peer-address localhost:8002
+    cargo run -- --base-path ./data/debug_filesystems/server-b --init --listen-port 8002 --peer-address localhost:8001
+    @echo "Debug filesystems initialized. Run 'just dev-a' and 'just dev-b' in separate terminals."
 
 # Run the project with hot reloading
 watch:
