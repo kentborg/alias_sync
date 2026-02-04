@@ -17,12 +17,12 @@ struct Cli {
     init: bool,
 
     /// Listen port (used with --init to create config)
-    #[arg(long, default_value = "8001")] // TODO: If there already is a config file, does this override the value there?
-    listen_port: u16, // TODO: Is this correct? Isn't there a more specific type?
+    #[arg(long, default_value = "8001")] // REVIEW: If there already is a config file, does this override the value there?
+    listen_port: u16, // REVIEW: Is this correct? Isn't there a more specific type?
 
     /// Peer server address (used with --init to create config)
-    #[arg(long, default_value = "localhost:8002")] // TODO: If there already is a config file, does this override the value there?
-    peer_address: String, // TODO: Is this correct? Isn't there a more specific data type?
+    #[arg(long, default_value = "localhost:8002")] // REVIEW: If there already is a config file, does this override the value there?
+    peer_address: String, // REVIEW: Is this correct? Isn't there a more specific data type?
 }
 
 fn main() -> Result<()> {
@@ -32,7 +32,7 @@ fn main() -> Result<()> {
     #[cfg(debug_assertions)]
     if cli.base_path == std::path::Path::new("/") {
         eprintln!("Error: Debug build requires explicit --base-path.");
-        eprintln!("Use --base-path ./test-data-a for development."); // TODO: I think this help string is wrong.
+        eprintln!("Use --base-path ./test-data-a for development."); // REVIEW: I think this help string is wrong.
         eprintln!("For production, use a release build.");
         std::process::exit(1);
     }
