@@ -79,7 +79,7 @@ Query Postfix for its configured alias sources:
 
 This returns the list of sources Postfix consults when delivering mail.
 Parse this to determine which files to check for conflicts. If our managed
-file (`/var/lib/alias_sync/auto_aliases`) is not in this list, that is an
+file (`ALIAS_FILE_PATH`) is not in this list, that is an
 error condition.
 
 If conflict found, reject with details:
@@ -87,7 +87,7 @@ If conflict found, reject with details:
 - Creation date and description (if from our file)
 
 This is a read-only check. The program never modifies files other than
-`/var/lib/alias_sync/auto_aliases`.
+`ALIAS_FILE_PATH`.
 
 ## Protocol Summary
 

@@ -7,6 +7,15 @@ usual.
 
 The project will be written in Rust.
 
+
+## Program Name
+
+Note that the program is TBD, kind of forever. The name used in the
+code comes from the package name in the `Cargo.toml` file. All file
+and directory and other names based on this name come from the
+`constants` module, never a hard coded string.
+
+
 ## Background
 
 I run my own personal e-mail, on two servers, running Postfix and
@@ -18,6 +27,7 @@ Note: At some point I intend to replace Dovecot with a different IMAP
 server, I don't want to do anything that will lock me into Dovecot. (I
 don't think this is likely to be a problem, but I want to make sure.)
 
+
 ## Project Purpose
 
 Because I control my own domains, I can have custom e-mail aliases as
@@ -26,12 +36,14 @@ I please.
 This project is software to make it easy for my (very few) users to
 create new aliases, on-the-fly.
 
+
 ## Limitation
 
 Though the two servers are redundant and expected to be able to
 operate independently, this feature will (at least initially) only
 work when both servers are up and running and can communicate with
 each other.
+
 
 ## Mechanisms
 
@@ -43,6 +55,7 @@ That special address is aliased to run a program that interprets and
 validates the e-mail, and creates a new alias locally and communicates
 with the other server for it to create the alias. If either fails it
 turns into a no-op, and the user will get back an error.
+
 
 ## Security
 
@@ -69,6 +82,7 @@ e-mail based alias creation.
 Security for the two servers talking to each other will be much
 greater, probably using public keys to establish SSL connections.
 
+
 ## Postfix Integration
 
 The normal location for alias information is `/etc/aliases` (and then
@@ -87,19 +101,19 @@ arbitrary binary data. I want this to be compact, human readable and
 editable. I also want it to be extensible, so new entries with
 different metadata will be compatible with previous entries.
 
+
 ## Temporary Storage
 
 Temporary but persistent storage for restarting transactions will be
-in `/var/lib/alias_sync/` (survives a computer crash). 
+in something like `/var/lib/alias_sync/` (survives a computer crash),
+but in code refer to this via `VAR_LIB_DIR`.
 
-Note: Program name TBD.
 
 ## Configuration
 
-Stable configuration will be in `/etc/alias_sync/`, including mTLS
-keys.
+Stable configuration will be in something like `/etc/alias_sync/`, including mTLS
+keys, but in code refer this via `ETC_DIR`.
 
-Note: Program name TBD.
 
 ## Special User
 
@@ -108,6 +122,7 @@ would like to drop all unnecessary privileges as soon as
 possible. 
 
 Whether this happens is TBD.
+
 
 ## Single Executable
 
@@ -124,18 +139,18 @@ daemon instances could also live there, but maybe it would be better
 to have them be elsewhere, in which case multi-call determined by the
 name of the symbolic link makes sense.
 
+
 ## Daemon Server Instance
 
-Follows standard daemon habits, such as recording its PID in
-`/var/run/alias_sync_server.pid`, probably using the crate `pidlock`.
+Follows standard daemon habits, such as recording its PID in something
+like `/var/run/alias_sync_server.pid` (in code refer to this via
+`SERVER_PID_PATH`), probably using the crate `pidlock`.
 
-Note: Program name TBD.
 
 ## Non-Daemon Client Instances
 
 Whether invoked by Postfix, a CLI, or some other method, there can be
 only one editing instance of this program running on a given server at
 any one time, so we also need to use something like `pidlock`, on
-`/var/run/alias_sync_client.pid`. 
-
-Note: Program name TBD.
+something like `/var/run/alias_sync_client.pid`. (Again, in code refer
+to this via `CLIENT_PID_PATH`.)

@@ -2,11 +2,10 @@
 
 ## Location
 
-Directory: `/var/lib/alias_sync/`
-File: `auto_aliases`
-Full path: `/var/lib/alias_sync/auto_aliases`
+Directory: something like `/var/lib/alias_sync/`, but in code refer to this via `VAR_LIB_DIR`.
 
-Note: The program name is TBD; directory name would change to match.
+File: something like `auto_aliases`
+Full path: something like `/var/lib/alias_sync/auto_aliases`, but in code refer to this via `ALIAS_FILE_PATH`.
 
 Same path on both servers.
 
@@ -16,7 +15,7 @@ Same path on both servers.
 The file begins with an explanatory header:
 
 ```
-# Auto-generated aliases managed by [TBD program name]
+# Auto-generated aliases managed by <put PKG_NAME value here>
 #
 # New entries are added by sending specially formatted email to [TBD].
 # Each entry has a metadata comment (date and description) followed by
@@ -92,8 +91,9 @@ external files are read-only:
 
 ## Normalization
 
-Our file (`auto_aliases`) is fully normalized on every write. This
-ensures both servers produce identical output for hash comparison.
+Our file (likely `auto_aliases`, access via `ALIAS_FILE_PATH`) is fully
+normalized on every write. This ensures both servers produce identical
+output for hash comparison.
 
 ### Alias Line Rules
 

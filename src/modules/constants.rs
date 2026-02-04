@@ -48,4 +48,3 @@ mod tests {
         assert!(CLIENT_PID_PATH.contains(PKG_NAME));
     }
 }
-
