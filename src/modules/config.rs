@@ -246,10 +246,10 @@ impl Config {
 
         Ok(true)
     }
-    // REVIEW: What happens if directory structure exists (maybe we have
-    // added a new directory or file), do we create the missing or
-    // just fail?  If we fail we should explain how to reinitialize
-    // completely.
+    // IMPLEMENT: If --init fails (e.g., file exists where directory expected),
+    // give a clear error suggesting the user delete the structure and retry:
+    //   rm -rf {base_path}/etc/alias_sync {base_path}/var/lib/alias_sync {base_path}/var/run
+    // Obsolete paths from old versions are harmless clutter; no auto-cleanup needed.
 
 }
 
@@ -287,7 +287,7 @@ mod tests {
 
         let config = Config::load(temp_dir.path())?;
         let resolved = config.resolve_path("/etc/alias_sync");
-        assert_eq!(resolved, temp_dir.path().join("etc/alias_sync")); // REVIEW: Should this string be hardcoded? (Twice?)
+        assert_eq!(resolved, temp_dir.path().join("etc/alias_sync"));
         Ok(())
     }
 
@@ -298,7 +298,7 @@ mod tests {
 
         let config = Config::load(temp_dir.path())?;
 
-        assert!(config.config_dir().ends_with("etc/alias_sync")); // REVIEW: Should these strings be hardcoded?
+        assert!(config.config_dir().ends_with("etc/alias_sync"));
         assert!(config.var_lib_dir().ends_with("var/lib/alias_sync"));
         assert!(config.alias_file().ends_with("var/lib/alias_sync/auto_aliases"));
         assert!(config.server_pid_file().to_string_lossy().contains("alias_sync_server.pid"));
@@ -312,7 +312,7 @@ mod tests {
 
         Config::init_directories(temp_dir.path())?;
 
-        assert!(temp_dir.path().join("etc/alias_sync").is_dir()); // REVIEW: Should these strings be hardcoded?
+        assert!(temp_dir.path().join("etc/alias_sync").is_dir());
         assert!(temp_dir.path().join("var/lib/alias_sync").is_dir());
         assert!(temp_dir.path().join("var/run").is_dir());
         Ok(())
