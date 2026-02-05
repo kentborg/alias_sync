@@ -33,7 +33,10 @@ fn main() -> Result<()> {
     if cli.init {
         Config::init_directories(&cli.base_path)?;
         let created = Config::create_config_if_missing(&cli.base_path)?;
-        println!("Initialized directory structure under {}", cli.base_path.display());
+        println!(
+            "Initialized directory structure under {}",
+            cli.base_path.display()
+        );
         if created {
             println!("Created config.toml with default settings (edit as needed).");
         } else {

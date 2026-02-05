@@ -44,14 +44,19 @@ impl Config {
     /// The config file is expected at `{base_path}/etc/alias_sync/config.toml`.
     pub fn load(base_path: &Path) -> Result<Self> {
         let base_path = base_path.to_path_buf();
-        let config_file_path = Self::resolve_path_static(&base_path, CONFIG_DIR)
-            .join("config.toml");
+        let config_file_path =
+            Self::resolve_path_static(&base_path, CONFIG_DIR).join("config.toml");
 
-        let contents = fs::read_to_string(&config_file_path)
-            .with_context(|| format!("Failed to read config file: {}", config_file_path.display()))?;
+        let contents = fs::read_to_string(&config_file_path).with_context(|| {
+            format!("Failed to read config file: {}", config_file_path.display())
+        })?;
 
-        let config_file: ConfigFile = toml::from_str(&contents)
-            .with_context(|| format!("Failed to parse config file: {}", config_file_path.display()))?;
+        let config_file: ConfigFile = toml::from_str(&contents).with_context(|| {
+            format!(
+                "Failed to parse config file: {}",
+                config_file_path.display()
+            )
+        })?;
 
         Ok(Config {
             base_path,
@@ -193,21 +198,33 @@ impl Config {
     /// Does NOT create config files or mTLS keys.
     pub fn ensure_directories(&self) -> Result<()> {
         let config_dir = self.config_dir();
-        fs::create_dir_all(&config_dir)
-            .with_context(|| format!("Failed to create config directory: {}", config_dir.display()))?;
+        fs::create_dir_all(&config_dir).with_context(|| {
+            format!(
+                "Failed to create config directory: {}",
+                config_dir.display()
+            )
+        })?;
 
         let var_lib_dir = self.var_lib_dir();
-        fs::create_dir_all(&var_lib_dir)
-            .with_context(|| format!("Failed to create var/lib directory: {}", var_lib_dir.display()))?;
+        fs::create_dir_all(&var_lib_dir).with_context(|| {
+            format!(
+                "Failed to create var/lib directory: {}",
+                var_lib_dir.display()
+            )
+        })?;
 
         // var/run directory (parent of PID files)
         let var_run_dir = self.resolve_path("/var/run");
-        fs::create_dir_all(&var_run_dir)
-            .with_context(|| format!("Failed to create var/run directory: {}", var_run_dir.display()))?;
+        fs::create_dir_all(&var_run_dir).with_context(|| {
+            format!(
+                "Failed to create var/run directory: {}",
+                var_run_dir.display()
+            )
+        })?;
 
         Ok(())
     }
-    
+
     /// Initialize directory structure under base_path.
     ///
     /// Wipes our directories and creates fresh. Does not wipe var/run since
@@ -253,7 +270,6 @@ impl Config {
 
         Ok(true)
     }
-
 }
 
 #[cfg(test)]
@@ -303,9 +319,23 @@ mod tests {
 
         assert!(config.config_dir().ends_with("etc/alias_sync"));
         assert!(config.var_lib_dir().ends_with("var/lib/alias_sync"));
-        assert!(config.alias_file().ends_with("var/lib/alias_sync/auto_aliases"));
-        assert!(config.server_pid_file().to_string_lossy().contains("alias_sync_server.pid"));
-        assert!(config.client_pid_file().to_string_lossy().contains("alias_sync_client.pid"));
+        assert!(
+            config
+                .alias_file()
+                .ends_with("var/lib/alias_sync/auto_aliases")
+        );
+        assert!(
+            config
+                .server_pid_file()
+                .to_string_lossy()
+                .contains("alias_sync_server.pid")
+        );
+        assert!(
+            config
+                .client_pid_file()
+                .to_string_lossy()
+                .contains("alias_sync_client.pid")
+        );
         Ok(())
     }
 

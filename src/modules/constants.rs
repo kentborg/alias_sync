@@ -17,7 +17,8 @@ pub(crate) const VAR_LIB_DIR: &str = concat!("/var/lib/", env!("CARGO_PKG_NAME")
 
 /// The managed alias file path.
 /// E.g., `"/var/lib/alias_sync/auto_aliases"` file.
-pub(crate) const ALIAS_FILE_PATH: &str = concat!("/var/lib/", env!("CARGO_PKG_NAME"), "/auto_aliases");
+pub(crate) const ALIAS_FILE_PATH: &str =
+    concat!("/var/lib/", env!("CARGO_PKG_NAME"), "/auto_aliases");
 
 /// Directory for configuration and mTLS keys.
 /// E.g., `"/etc/alias_sync"` directory
@@ -25,11 +26,13 @@ pub(crate) const CONFIG_DIR: &str = concat!("/etc/", env!("CARGO_PKG_NAME"));
 
 /// PID file for the daemon server.
 /// E.g., `"/var/run/alias_sync_server.pid"` file.
-pub(crate) const SERVER_PID_PATH: &str = concat!("/var/run/", env!("CARGO_PKG_NAME"), "_server.pid");
+pub(crate) const SERVER_PID_PATH: &str =
+    concat!("/var/run/", env!("CARGO_PKG_NAME"), "_server.pid");
 
 /// PID file for the client (ensures single editor).
 /// E.g., `"/var/run/alias_sync_client.pid"` file.
-pub(crate) const CLIENT_PID_PATH: &str = concat!("/var/run/", env!("CARGO_PKG_NAME"), "_client.pid");
+pub(crate) const CLIENT_PID_PATH: &str =
+    concat!("/var/run/", env!("CARGO_PKG_NAME"), "_client.pid");
 
 #[cfg(test)]
 mod tests {
