@@ -210,19 +210,26 @@ impl Config {
     
     /// Initialize directory structure under base_path.
     ///
-    /// This is a static method that can be called before Config is loaded.
+    /// Wipes our directories and creates fresh. Does not wipe var/run since
+    /// that's a shared system directory. This is a static method that can be
+    /// called before Config is loaded.
     pub fn init_directories(base_path: &Path) -> Result<()> {
         let config_dir = Self::resolve_path_static(base_path, CONFIG_DIR);
-        fs::create_dir_all(&config_dir)
-            .with_context(|| format!("Failed to create config directory: {}", config_dir.display()))?;
-
         let var_lib_dir = Self::resolve_path_static(base_path, VAR_LIB_DIR);
-        fs::create_dir_all(&var_lib_dir)
-            .with_context(|| format!("Failed to create var/lib directory: {}", var_lib_dir.display()))?;
-
         let var_run_dir = Self::resolve_path_static(base_path, "/var/run");
+
+        // Remove our directories (ignore errors if doesn't exist)
+        let _ = fs::remove_dir_all(&config_dir);
+        let _ = fs::remove_dir_all(&var_lib_dir);
+        // Don't wipe var_run_dir - it's shared, just ensure it exists
+
+        // Create fresh
+        fs::create_dir_all(&config_dir)
+            .with_context(|| format!("Failed to create directory: {}", config_dir.display()))?;
+        fs::create_dir_all(&var_lib_dir)
+            .with_context(|| format!("Failed to create directory: {}", var_lib_dir.display()))?;
         fs::create_dir_all(&var_run_dir)
-            .with_context(|| format!("Failed to create var/run directory: {}", var_run_dir.display()))?;
+            .with_context(|| format!("Failed to create directory: {}", var_run_dir.display()))?;
 
         Ok(())
     }
@@ -246,10 +253,6 @@ impl Config {
 
         Ok(true)
     }
-    // IMPLEMENT: If --init fails (e.g., file exists where directory expected),
-    // give a clear error suggesting the user delete the structure and retry:
-    //   rm -rf {base_path}/etc/alias_sync {base_path}/var/lib/alias_sync {base_path}/var/run
-    // Obsolete paths from old versions are harmless clutter; no auto-cleanup needed.
 
 }
 
@@ -319,10 +322,28 @@ mod tests {
     }
 
     #[test]
+    fn test_init_directories_wipes_existing() -> Result<()> {
+        let temp_dir = TempDir::new()?;
+
+        // Create some existing structure with a file
+        let config_dir = temp_dir.path().join("etc/alias_sync");
+        fs::create_dir_all(&config_dir)?;
+        fs::write(config_dir.join("old_file.txt"), "old content")?;
+
+        // Re-init should wipe and recreate
+        Config::init_directories(temp_dir.path())?;
+
+        // Directory exists but old file is gone
+        assert!(temp_dir.path().join("etc/alias_sync").is_dir());
+        assert!(!config_dir.join("old_file.txt").exists());
+        Ok(())
+    }
+
+    #[test]
     fn test_validate_success() -> Result<()> {
         let temp_dir = TempDir::new()?;
-        create_test_config(temp_dir.path(), 8001, "localhost:8002")?;
         Config::init_directories(temp_dir.path())?;
+        create_test_config(temp_dir.path(), 8001, "localhost:8002")?;
 
         let config = Config::load(temp_dir.path())?;
         assert!(config.validate().is_ok());
