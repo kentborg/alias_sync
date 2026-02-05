@@ -100,9 +100,12 @@ rust-project/
 
 ## Output Preferences
 
-- Minimize code blocks and complex formatting
-- Plain text preferred; terminal has color issues
-
-- Never make git commits unless told to.
-- Please ignore emacs backup files unless I am looking for something I
+- Minimize code blocks and complex formatting.
+- Plain text preferred; terminal has color issues.
+- Ignore emacs backup files unless I am looking for something I
   have lost.
+
+## Git Workflow
+
+- Always stop before staging files so the human can review changes.
+- Commit `cargo fmt` changes in their own separate commit.
