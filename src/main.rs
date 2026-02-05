@@ -32,16 +32,12 @@ fn main() -> Result<()> {
     // Handle --init: create directory structure, config file, and exit
     if cli.init {
         Config::init_directories(&cli.base_path)?;
-        let created = Config::create_config_if_missing(&cli.base_path)?;
+        Config::create_default_config(&cli.base_path)?;
         println!(
             "Initialized directory structure under {}",
             cli.base_path.display()
         );
-        if created {
-            println!("Created config.toml with default settings (edit as needed).");
-        } else {
-            println!("Config file already exists, not overwritten.");
-        }
+        println!("Created config.toml with default settings (edit as needed).");
         return Ok(());
     }
 

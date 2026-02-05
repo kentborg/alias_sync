@@ -151,31 +151,37 @@ impl Config {
             }
         }
 
-        // Parent of PID files must exist and be writable
-        let server_pid = self.server_pid_file();
-        if let Some(parent) = server_pid.parent() {
-            if !parent.exists() {
-                errors.push(ConfigError {
-                    path: parent.to_path_buf(),
-                    message: "PID file parent directory does not exist".to_string(),
-                });
-            } else if !parent.is_dir() {
-                errors.push(ConfigError {
-                    path: parent.to_path_buf(),
-                    message: "PID file parent path is not a directory".to_string(),
-                });
-            } else {
-                // Check writable
-                let test_file = parent.join(".write_test");
-                match fs::write(&test_file, b"test") {
-                    Ok(()) => {
-                        let _ = fs::remove_file(&test_file);
-                    }
-                    Err(_) => {
-                        errors.push(ConfigError {
-                            path: parent.to_path_buf(),
-                            message: "PID file parent directory is not writable".to_string(),
-                        });
+        // Parent directories of PID files must exist and be writable
+        let pid_files = [self.server_pid_file(), self.client_pid_file()];
+        let mut checked_dirs = Vec::new();
+        for pid_file in &pid_files {
+            if let Some(parent) = pid_file.parent() {
+                if checked_dirs.contains(&parent.to_path_buf()) {
+                    continue;
+                }
+                checked_dirs.push(parent.to_path_buf());
+                if !parent.exists() {
+                    errors.push(ConfigError {
+                        path: parent.to_path_buf(),
+                        message: "PID file parent directory does not exist".to_string(),
+                    });
+                } else if !parent.is_dir() {
+                    errors.push(ConfigError {
+                        path: parent.to_path_buf(),
+                        message: "PID file parent path is not a directory".to_string(),
+                    });
+                } else {
+                    let test_file = parent.join(".write_test");
+                    match fs::write(&test_file, b"test") {
+                        Ok(()) => {
+                            let _ = fs::remove_file(&test_file);
+                        }
+                        Err(_) => {
+                            errors.push(ConfigError {
+                                path: parent.to_path_buf(),
+                                message: "PID file parent directory is not writable".to_string(),
+                            });
+                        }
                     }
                 }
             }
@@ -251,24 +257,20 @@ impl Config {
         Ok(())
     }
 
-    /// Create a config file with defaults if one doesn't already exist.
+    /// Create a default config file.
     ///
-    /// Returns true if a new config was created, false if one already existed.
+    /// Called during `--init` after directories have been wiped and recreated.
     /// Default config uses port 8001 and peers with localhost:8002.
-    pub fn create_config_if_missing(base_path: &Path) -> Result<bool> {
+    pub fn create_default_config(base_path: &Path) -> Result<()> {
         let config_dir = Self::resolve_path_static(base_path, CONFIG_DIR);
         let config_file = config_dir.join("config.toml");
-
-        if config_file.exists() {
-            return Ok(false);
-        }
 
         let content = "listen_port = 8001\npeer_address = \"localhost:8002\"\n";
 
         fs::write(&config_file, content)
             .with_context(|| format!("Failed to write config file: {}", config_file.display()))?;
 
-        Ok(true)
+        Ok(())
     }
 }
 

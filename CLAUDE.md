@@ -1,17 +1,26 @@
 # CLAUDE.md
 
-This file provides guidance to Claude Code (claude.ai/code) when working with code in this repository.
+This file provides guidance to Claude Code (claude.ai/code) when
+working with code in this repository.
 
 ## Project Overview
 
-This is a Rust project for managing email aliases across two geographically separated mail servers running Postfix and Dovecot. Users can create new aliases on-the-fly by sending specially formatted emails.
+This is a Rust project for managing email aliases across two
+geographically separated mail servers running Postfix and
+Dovecot. Users can create new aliases on-the-fly by sending specially
+formatted emails.
 
 ### Key Constraints
 
-- **Dual-server architecture**: Both servers must be up and communicating for alias creation to succeed
-- **No Dovecot lock-in**: Avoid Dovecot-specific features; IMAP server may change later
-- **Security through obscurity (temporary)**: Initial implementation uses non-public email format; will be replaced with proper security (SSL/public keys)
-- **Do not push to public repos** until secure mechanism replaces email-based alias creation
+- **Dual-server architecture**: Both servers must be up and
+  communicating for alias creation to succeed
+- **No Dovecot lock-in**: Avoid Dovecot-specific features; IMAP server
+  may change later
+- **Security through obscurity (temporary)**: Initial implementation
+  uses non-public email format; will be replaced with proper security
+  (SSL/public keys)
+- **Do not push to public repos** until secure mechanism replaces
+  email-based alias creation
 
 ### Postfix Integration
 
@@ -63,6 +72,7 @@ rust-project/
 │   │   └── utils.rs
 │   └── tests/         # Integration tests
 ├── specs/             # Design specifications
+│   └── ignore/        # Obsolete, fragmentary, misleading, etc.
 ├── tests/             # Additional integration tests
 ├── benches/           # Benchmarks
 ├── examples/          # Usage examples
@@ -81,9 +91,18 @@ rust-project/
 - Use `tracing` for structured logging
 - Use `serde` for serialization (metadata in alias files)
 
+## Development Environment
+
+- The human user runs as `kentborg`; Claude Code runs as `claude`.
+  Shared files (e.g., `target/`) can have ownership/permission
+  conflicts. Lock files and caches created by one user may be
+  inaccessible to the other.
+
 ## Output Preferences
 
 - Minimize code blocks and complex formatting
 - Plain text preferred; terminal has color issues
 
 - Never make git commits unless told to.
+- Please ignore emacs backup files unless I am looking for something I
+  have lost.
