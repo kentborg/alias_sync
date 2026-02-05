@@ -227,14 +227,11 @@ impl Config {
         Ok(())
     }
 
-    /// Create a config file if one doesn't already exist.
+    /// Create a config file with defaults if one doesn't already exist.
     ///
     /// Returns true if a new config was created, false if one already existed.
-    pub fn create_config_if_missing(
-        base_path: &Path,
-        listen_port: u16,
-        peer_address: &str, // REVIEW: Is the correct type?
-    ) -> Result<bool> {
+    /// Default config uses port 8001 and peers with localhost:8002.
+    pub fn create_config_if_missing(base_path: &Path) -> Result<bool> {
         let config_dir = Self::resolve_path_static(base_path, CONFIG_DIR);
         let config_file = config_dir.join("config.toml");
 
@@ -242,10 +239,7 @@ impl Config {
             return Ok(false);
         }
 
-        let content = format!(
-            "listen_port = {}\npeer_address = \"{}\"\n",
-            listen_port, peer_address
-        );
+        let content = "listen_port = 8001\npeer_address = \"localhost:8002\"\n";
 
         fs::write(&config_file, content)
             .with_context(|| format!("Failed to write config file: {}", config_file.display()))?;
