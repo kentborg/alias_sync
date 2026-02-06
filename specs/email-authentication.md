@@ -140,9 +140,10 @@ sync-protocol.md) is a separate security layer and is unchanged.
 
 - Requires that submission ports (465/587) are configured with SASL
   authentication, which is standard practice.
-- The authenticated username must match a system concept of "mail
-  user" -- the mapping between SASL usernames and alias recipients
-  needs to be defined.
+- SASL usernames and alias recipients are both Linux usernames on
+  the server, so the authorization check is a straightforward string
+  comparison. If the SASL setup ever changed to use a different
+  namespace (e.g., email addresses), a mapping would be needed.
 - This only authenticates the submission. It does not encrypt or sign
   the email content. Content integrity is not a concern here because
   the program is invoked directly by the local Postfix instance with
