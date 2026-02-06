@@ -1,0 +1,96 @@
+# Email Format for Alias Creation
+
+## Overview
+
+Aliases are created by sending a simple email to a special address.
+The format is intentionally minimal so it can be composed on a phone
+in seconds.
+
+
+## Format
+
+- **To**: `makeaddress` (or whatever the special address is
+  configured to be)  TODO: Add this to the config.
+- **From**: The authenticated user. The local username (the part
+  before `@`) becomes the alias target (the right-hand side of the
+  alias line).
+- **Subject**: The alias name (becomes the left-hand side of the
+  alias line)
+- **Body**: First line is the description/comment stored in the
+  metadata. Additional lines beyond the first are an error.
+
+The sender must be authenticated via SASL (see
+email-authentication.md). Unauthenticated submissions are rejected.
+
+
+## Example
+
+Creating alias `kent-carrental` for user `kent`:
+
+```
+To: makeaddress@one-domain.com
+From: kent@one-domain.com
+Subject: kent-carrental
+
+Rental car at the airport
+```
+
+Results in the alias file entry:
+
+```
+# 2026-02-05 — Rental car at the airport
+kent-carrental: kent
+```
+
+
+## Strict Parsing
+
+The body must contain at most one line of text (ignoring trailing
+blank lines/whitespace). If the body contains additional content, the
+request is rejected with an error. This prevents silent
+misprocessing -- for example, if a future `multiaddress` command with
+extra target lines is accidentally sent to `makeaddress`.
+
+
+## Confirmation
+
+On success (both servers committed), the originating server sends a
+confirmation email:
+
+- **To**: The new alias on the domain that received the request (e.g.,
+  If `kent@one-domain.com` sent the mail then
+  `kent-carrental@one-domain.com` gets the confirmation). This tests
+  that the alias works end-to-end.
+- **From**: TBD (postmaster or the user).
+- **Content**: Brief confirmation that the alias was created, with
+  the description. The user gets a concrete address to copy and paste.
+
+Note: The alias will also work on other domains served by the same
+servers (e.g., `kent-carrental@other-legit-domain.org`), but the
+confirmation is sent to the domain that received the original request.
+
+Only the originating server sends a confirmation. The other server
+does not.
+
+
+## Errors
+
+On failure, an error reply is sent:
+
+- **To**: The sender's address (the authenticated user).
+- **From**: `postmaster`.
+- **Content**: What went wrong (alias already exists, other server
+  unreachable, etc.), and how to use the facility correctly.
+
+
+## Future Verbs
+
+Other operations will use separate special addresses rather than
+overloading `makeaddress` with a command language. For example:
+
+- `deleteaddress` -- remove an alias
+- `listaddresses` -- query existing aliases
+- `multiaddress` -- create an alias with multiple targets
+
+Each address defines its own expected format. This approach keeps each
+operation simple and strictly validated.
