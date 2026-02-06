@@ -25,6 +25,13 @@ The file begins with an explanatory header:
 ```
 
 
+## Entry Ordering
+
+New entries are appended at the end of the file. Entries are never
+reordered. This is safe because the sync protocol sends the complete
+file content — there is no concurrent appending by multiple writers.
+
+
 ## Entry Format
 
 Each alias entry consists of three lines:
@@ -78,11 +85,16 @@ as `/etc/aliases`. Postfix must be configured to read from this file
 (via `postalias` to build the database).
 
 
-## External Alias Files
+## Conflict Detection
 
 Before adding an alias, we check for conflicts in all alias files
-Postfix is configured to use (via `postconf alias_maps`). These
-external files are read-only:
+Postfix is configured to use (via `postconf alias_maps`), including
+our own file. If the alias already exists in any source, the
+operation is rejected and an error is reported back to the requestor.
+
+### External Alias Files
+
+External alias files are read-only:
 
 - Parse them to extract alias names for conflict detection
 - Never modify them
