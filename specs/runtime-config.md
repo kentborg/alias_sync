@@ -25,11 +25,7 @@ pub struct Config {
 }
 ```
 
-**Config file format (TOML):**
-```toml
-listen_port = 8001
-peer_address = "localhost:8002"
-```
+Config file format is defined in `specs/configuration.md`.
 
 Note: `base_path` is NOT in the config file (chicken-and-egg problem).
 
