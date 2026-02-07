@@ -34,6 +34,14 @@ pub(crate) const SERVER_PID_PATH: &str =
 pub(crate) const CLIENT_PID_PATH: &str =
     concat!("/var/run/", env!("CARGO_PKG_NAME"), "_client.pid");
 
+/// Debug base path for test instance A (port 8001, peers with B).
+#[cfg(debug_assertions)]
+pub const DEBUG_BASE_PATH_A: &str = "./data/debug_filesystems/server-a";
+
+/// Debug base path for test instance B (port 8002, peers with A).
+#[cfg(debug_assertions)]
+pub const DEBUG_BASE_PATH_B: &str = "./data/debug_filesystems/server-b";
+
 #[cfg(test)]
 mod tests {
     use super::*;

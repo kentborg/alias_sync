@@ -31,13 +31,6 @@ dev-a:
 dev-b:
     cargo run -- --base-path ./data/debug_filesystems/server-b
 
-# Initialize both debug filesystem directories with configs
-init-test:
-    cargo run -- --base-path ./data/debug_filesystems/server-a --init
-    cargo run -- --base-path ./data/debug_filesystems/server-b --init
-    printf 'listen_port = 8002\npeer_address = "localhost:8001"\n' > ./data/debug_filesystems/server-b/etc/alias_sync/config.toml
-    @echo "Debug filesystems initialized. Run 'just dev-a' and 'just dev-b' in separate terminals."
-
 # Run the project with hot reloading
 watch:
     cargo watch -x run

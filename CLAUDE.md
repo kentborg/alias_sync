@@ -87,16 +87,24 @@ rust-project/
 ## Project Standards
 
 - Rust edition 2024
-- Use `anyhow`/`thiserror` for error handling (no `unwrap()` in production)
-- Use `tracing` for structured logging
+- Use `anyhow`/`thiserror` for error handling (no `unwrap()` or `expect()` in
+  production; clippy denies both). Avoid `[]` indexing -- use `.get()`,
+  `.first()`, `.last()`, iterators, or slice patterns instead. Clippy denies
+  `indexing_slicing`; if indexing is truly necessary, use a local
+  `#[allow(clippy::indexing_slicing)]` with a comment explaining why.
+- Use `log` facade with `syslog` backend
 - Use `serde` for serialization (metadata in alias files)
+- Never hardcode the program name; use `env!("CARGO_PKG_NAME")` or
+  the constants module. The name originates in `Cargo.toml`.
 
 ## Development Environment
 
-- The human user runs as `kentborg`; Claude Code runs as `claude`.
-  Shared files (e.g., `target/`) can have ownership/permission
-  conflicts. Lock files and caches created by one user may be
-  inaccessible to the other.
+- **IMPORTANT**: Claude Code runs as user `claude` with home
+  directory `/home/claude/`. Never assume paths under
+  `/home/kentborg/`. The human user runs as `kentborg`. Shared
+  files (e.g., `target/`) can have ownership/permission conflicts.
+  Lock files and caches created by one user may be inaccessible to
+  the other.
 
 ## Output Preferences
 

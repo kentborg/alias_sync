@@ -18,14 +18,19 @@ serde_json = "1"
 toml = "0.8"
 
 # Logging
-tracing = "0.1"
-tracing-subscriber = "0.3"
+log = "0.4"
+syslog = "7"
 
 # CLI
 clap = { version = "4", features = ["derive"] }
 
 # HTTP client
 #reqwest = { version = "0.11", features = ["json"] } # turn this on later if I need it.
+
+[lints.clippy]
+unwrap_used = "deny"
+expect_used = "deny"
+indexing_slicing = "deny"
 
 [dev-dependencies]
 # Testing

@@ -194,108 +194,22 @@ impl Config {
         }
     } // IMPLEMENT: Need to add other checks as we implement more, such as mTLS.
 
-    /// Create directories that can be auto-created.
-    ///
-    /// Creates:
-    /// - `{base_path}/etc/alias_sync/`
-    /// - `{base_path}/var/lib/alias_sync/`
-    /// - `{base_path}/var/run/`
-    ///
-    /// Does NOT create config files or mTLS keys.
-    pub fn ensure_directories(&self) -> Result<()> {
-        let config_dir = self.config_dir();
-        fs::create_dir_all(&config_dir).with_context(|| {
-            format!(
-                "Failed to create config directory: {}",
-                config_dir.display()
-            )
-        })?;
-
-        let var_lib_dir = self.var_lib_dir();
-        fs::create_dir_all(&var_lib_dir).with_context(|| {
-            format!(
-                "Failed to create var/lib directory: {}",
-                var_lib_dir.display()
-            )
-        })?;
-
-        // var/run directory (parent of PID files)
-        let var_run_dir = self.resolve_path("/var/run");
-        fs::create_dir_all(&var_run_dir).with_context(|| {
-            format!(
-                "Failed to create var/run directory: {}",
-                var_run_dir.display()
-            )
-        })?;
-
-        Ok(())
-    }
-
-    /// Initialize directory structure under base_path.
-    ///
-    /// Wipes our directories and creates fresh. Does not wipe var/run since
-    /// that's a shared system directory. This is a static method that can be
-    /// called before Config is loaded.
-    pub fn init_directories(base_path: &Path) -> Result<()> {
-        let config_dir = Self::resolve_path_static(base_path, CONFIG_DIR);
-        let var_lib_dir = Self::resolve_path_static(base_path, VAR_LIB_DIR);
-        let var_run_dir = Self::resolve_path_static(base_path, "/var/run");
-
-        // Remove our directories (ignore errors if doesn't exist)
-        let _ = fs::remove_dir_all(&config_dir);
-        let _ = fs::remove_dir_all(&var_lib_dir);
-        // Don't wipe var_run_dir - it's shared, just ensure it exists
-
-        // Create fresh
-        fs::create_dir_all(&config_dir)
-            .with_context(|| format!("Failed to create directory: {}", config_dir.display()))?;
-        fs::create_dir_all(&var_lib_dir)
-            .with_context(|| format!("Failed to create directory: {}", var_lib_dir.display()))?;
-        fs::create_dir_all(&var_run_dir)
-            .with_context(|| format!("Failed to create directory: {}", var_run_dir.display()))?;
-
-        Ok(())
-    }
-
-    /// Create a default config file.
-    ///
-    /// Called during `--init` after directories have been wiped and recreated.
-    /// Default config uses port 8001 and peers with localhost:8002.
-    pub fn create_default_config(base_path: &Path) -> Result<()> {
-        let config_dir = Self::resolve_path_static(base_path, CONFIG_DIR);
-        let config_file = config_dir.join("config.toml");
-
-        let content = "listen_port = 8001\npeer_address = \"localhost:8002\"\n";
-
-        fs::write(&config_file, content)
-            .with_context(|| format!("Failed to write config file: {}", config_file.display()))?;
-
-        Ok(())
-    }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::modules::constants::DEBUG_BASE_PATH_A;
     use tempfile::TempDir;
 
-    fn create_test_config(dir: &Path, listen_port: u16, peer_address: &str) -> Result<()> {
-        let config_dir = dir.join("etc/alias_sync");
-        fs::create_dir_all(&config_dir)?;
-        let config_content = format!(
-            "listen_port = {}\npeer_address = \"{}\"\n",
-            listen_port, peer_address
-        );
-        fs::write(config_dir.join("config.toml"), config_content)?;
-        Ok(())
+    /// Return the path to the committed debug filesystem for server-a.
+    fn debug_fs() -> PathBuf {
+        PathBuf::from(DEBUG_BASE_PATH_A)
     }
 
     #[test]
     fn test_load_config() -> Result<()> {
-        let temp_dir = TempDir::new()?;
-        create_test_config(temp_dir.path(), 8001, "localhost:8002")?;
-
-        let config = Config::load(temp_dir.path())?;
+        let config = Config::load(&debug_fs())?;
         assert_eq!(config.listen_port, 8001);
         assert_eq!(config.peer_address, "localhost:8002");
         Ok(())
@@ -303,21 +217,15 @@ mod tests {
 
     #[test]
     fn test_resolve_path() -> Result<()> {
-        let temp_dir = TempDir::new()?;
-        create_test_config(temp_dir.path(), 8001, "localhost:8002")?;
-
-        let config = Config::load(temp_dir.path())?;
+        let config = Config::load(&debug_fs())?;
         let resolved = config.resolve_path("/etc/alias_sync");
-        assert_eq!(resolved, temp_dir.path().join("etc/alias_sync"));
+        assert_eq!(resolved, debug_fs().join("etc/alias_sync"));
         Ok(())
     }
 
     #[test]
     fn test_accessor_methods() -> Result<()> {
-        let temp_dir = TempDir::new()?;
-        create_test_config(temp_dir.path(), 8001, "localhost:8002")?;
-
-        let config = Config::load(temp_dir.path())?;
+        let config = Config::load(&debug_fs())?;
 
         assert!(config.config_dir().ends_with("etc/alias_sync"));
         assert!(config.var_lib_dir().ends_with("var/lib/alias_sync"));
@@ -342,51 +250,23 @@ mod tests {
     }
 
     #[test]
-    fn test_init_directories() -> Result<()> {
-        let temp_dir = TempDir::new()?;
-
-        Config::init_directories(temp_dir.path())?;
-
-        assert!(temp_dir.path().join("etc/alias_sync").is_dir());
-        assert!(temp_dir.path().join("var/lib/alias_sync").is_dir());
-        assert!(temp_dir.path().join("var/run").is_dir());
-        Ok(())
-    }
-
-    #[test]
-    fn test_init_directories_wipes_existing() -> Result<()> {
-        let temp_dir = TempDir::new()?;
-
-        // Create some existing structure with a file
-        let config_dir = temp_dir.path().join("etc/alias_sync");
-        fs::create_dir_all(&config_dir)?;
-        fs::write(config_dir.join("old_file.txt"), "old content")?;
-
-        // Re-init should wipe and recreate
-        Config::init_directories(temp_dir.path())?;
-
-        // Directory exists but old file is gone
-        assert!(temp_dir.path().join("etc/alias_sync").is_dir());
-        assert!(!config_dir.join("old_file.txt").exists());
-        Ok(())
-    }
-
-    #[test]
     fn test_validate_success() -> Result<()> {
-        let temp_dir = TempDir::new()?;
-        Config::init_directories(temp_dir.path())?;
-        create_test_config(temp_dir.path(), 8001, "localhost:8002")?;
-
-        let config = Config::load(temp_dir.path())?;
+        let config = Config::load(&debug_fs())?;
         assert!(config.validate().is_ok());
         Ok(())
     }
 
     #[test]
     fn test_validate_missing_directories() -> Result<()> {
+        // This test needs a broken environment, so use a temp dir
+        // with only a config file and no var directories.
         let temp_dir = TempDir::new()?;
-        create_test_config(temp_dir.path(), 8001, "localhost:8002")?;
-        // Don't create var/lib or var/run directories
+        let config_dir = temp_dir.path().join("etc/alias_sync");
+        fs::create_dir_all(&config_dir)?;
+        fs::write(
+            config_dir.join("config.toml"),
+            "listen_port = 8001\npeer_address = \"localhost:8002\"\n",
+        )?;
 
         let config = Config::load(temp_dir.path())?;
         let result = config.validate();

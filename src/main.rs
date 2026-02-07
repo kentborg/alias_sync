@@ -4,6 +4,8 @@ use anyhow::Result;
 use clap::Parser;
 
 use alias_sync::modules::config::Config;
+#[cfg(debug_assertions)]
+use alias_sync::modules::constants::{DEBUG_BASE_PATH_A, DEBUG_BASE_PATH_B};
 
 #[derive(Parser)]
 #[command(author, version, about)]
@@ -12,33 +14,36 @@ struct Cli {
     #[arg(short = 'b', long, default_value = "/")]
     base_path: PathBuf,
 
-    /// Initialize directory structure and create template config
-    #[arg(long)]
-    init: bool,
 }
 
 fn main() -> Result<()> {
     let cli = Cli::parse();
 
+    // Initialize syslog logging (mail facility, like Postfix).
+    // Include last component of base_path in the tag so that
+    // two debug instances (e.g., server-a, server-b) are
+    // distinguishable in the shared log file.
+    let syslog_tag = match cli.base_path.file_name().and_then(|n| n.to_str()) {
+        Some(name) => format!("{}/{}", env!("CARGO_PKG_NAME"), name),
+        None => env!("CARGO_PKG_NAME").to_string(),
+    };
+    if let Err(e) = syslog::init(
+        syslog::Facility::LOG_MAIL,
+        log::LevelFilter::Info,
+        Some(&syslog_tag),
+    ) {
+        eprintln!("Failed to initialize syslog: {}", e);
+        std::process::exit(1);
+    }
+
     // Debug build safety: require explicit --base-path
     #[cfg(debug_assertions)]
     if cli.base_path == std::path::Path::new("/") {
         eprintln!("Error: Debug build requires explicit --base-path.");
-        eprintln!("Use --base-path ./data/debug_filesystems/server-a for development.");
+        eprintln!("Use --base-path {} for development.", DEBUG_BASE_PATH_A);
+        eprintln!("Or  --base-path {} for the second instance.", DEBUG_BASE_PATH_B);
         eprintln!("For production, use a release build.");
         std::process::exit(1);
-    }
-
-    // Handle --init: create directory structure, config file, and exit
-    if cli.init {
-        Config::init_directories(&cli.base_path)?;
-        Config::create_default_config(&cli.base_path)?;
-        println!(
-            "Initialized directory structure under {}",
-            cli.base_path.display()
-        );
-        println!("Created config.toml with default settings (edit as needed).");
-        return Ok(());
     }
 
     // Load configuration
@@ -51,7 +56,6 @@ fn main() -> Result<()> {
             eprintln!("  - {}", error);
         }
         eprintln!();
-        eprintln!("Run with --init to create missing directories.");
         std::process::exit(1);
     }
 
