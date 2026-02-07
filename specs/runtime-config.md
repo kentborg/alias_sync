@@ -49,9 +49,6 @@ Note: `base_path` is NOT in the config file (chicken-and-egg problem).
 - `validate(&self) -> Result<(), Vec<ConfigError>>` - Checks all
   required paths exist and are accessible (see section 5)
 
-- `ensure_directories(&self) -> Result<()>` - Creates directories that
-  can be auto-created (see section 5)
-
 ## 3. CLI (`src/main.rs`)
 
 Add `clap` dependency and implement:
@@ -63,16 +60,12 @@ struct Cli {
     /// Base path for all file locations (default: /)
     #[arg(short = 'b', long, default_value = "/")]
     base_path: PathBuf,
-
-    /// Initialize directory structure
-    #[arg(long)]
-    init: bool,
 }
 ```
 
 **Startup sequence:**
 1. Parse CLI args
-2. If `--init`, create directory structure under base_path, then exit
+2. Initialize syslog logging
 3. Load config from `{base_path}/etc/alias_sync/config.toml`
 4. Validate all paths
 5. Proceed with normal operation
@@ -87,7 +80,8 @@ debug build against production system paths.
 #[cfg(debug_assertions)]
 if cli.base_path == Path::new("/") {
     eprintln!("Error: Debug build requires explicit --base-path.");
-    eprintln!("Use --base-path ./test-data-a for development.");
+    eprintln!("Use --base-path {} for development.", DEBUG_BASE_PATH_A);
+    eprintln!("Or  --base-path {} for the second instance.", DEBUG_BASE_PATH_B);
     eprintln!("For production, use a release build.");
     std::process::exit(1);
 }
@@ -98,13 +92,13 @@ This check is compiled out entirely in release builds, which default to
 
 ## 5. Path Resolution Examples
 
-| Constant                                           | base_path = `/`                  | base_path = `./test-data-a`                   |
-|----------------------------------------------------|----------------------------------|-----------------------------------------------|
-| CONFIG_DIR (`/etc/alias_sync`)                     | `/etc/alias_sync`                | `./test-data-a/etc/alias_sync`                |
-| VAR_LIB_DIR (`/var/lib/alias_sync`)                | `/var/lib/alias_sync`            | `./test-data-a/var/lib/alias_sync`            |
-| SERVER_PID_PATH (`/var/run/alias_sync_server.pid`) | `/var/run/alias_sync_server.pid` | `./test-data-a/var/run/alias_sync_server.pid` |
+| Constant                                           | base_path = `/`                  | base_path = `./data/debug_filesystems/server-a`                   |
+|----------------------------------------------------|----------------------------------|-------------------------------------------------------------------|
+| CONFIG_DIR (`/etc/alias_sync`)                     | `/etc/alias_sync`                | `./data/debug_filesystems/server-a/etc/alias_sync`                |
+| VAR_LIB_DIR (`/var/lib/alias_sync`)                | `/var/lib/alias_sync`            | `./data/debug_filesystems/server-a/var/lib/alias_sync`            |
+| SERVER_PID_PATH (`/var/run/alias_sync_server.pid`) | `/var/run/alias_sync_server.pid` | `./data/debug_filesystems/server-a/var/run/alias_sync_server.pid` |
 
-## 6. Validation and Initialization
+## 6. Validation
 
 **validate() checks:**
 
@@ -116,31 +110,22 @@ This check is compiled out entirely in release builds, which default to
 | VAR_LIB_DIR         | Exists, writable                                                    |
 | Parent of PID files | Exists, writable                                                    |
 
-**ensure_directories() creates (with `--init`):**
-
-- `{base_path}/etc/alias_sync/`
-- `{base_path}/var/lib/alias_sync/`
-- `{base_path}/var/run/`
-
-Does NOT create: config file, mTLS keys (user must provide these).
-
-**Behavior:**
-
-- `--init` creates directories then exits (works with any base_path)
-- Normal startup validates; errors list all problems with actionable messages
+The program does not create its own directories or config files;
+that is an installation concern. Startup validates and reports all
+problems with actionable messages.
 
 ## 7. Development/Test Setup
 
-**Directory structure for local testing:**
+Debug filesystems are committed to git under `data/debug_filesystems/`:
 ```
-./test-data-a/
+./data/debug_filesystems/server-a/
 ├── etc/alias_sync/
 │   └── config.toml      # listen_port=8001, peer_address="localhost:8002"
 ├── var/lib/alias_sync/
 │   └── auto_aliases     # created on first write
 └── var/run/             # PID files created at runtime
 
-./test-data-b/
+./data/debug_filesystems/server-b/
 ├── etc/alias_sync/
 │   └── config.toml      # listen_port=8002, peer_address="localhost:8001"
 ├── var/lib/alias_sync/
@@ -149,8 +134,8 @@ Does NOT create: config file, mTLS keys (user must provide these).
 
 **Running two test instances:**
 ```bash
-alias_sync --base-path ./test-data-a
-alias_sync --base-path ./test-data-b
+alias_sync --base-path ./data/debug_filesystems/server-a
+alias_sync --base-path ./data/debug_filesystems/server-b
 ```
 
 ## 8. Dependencies to Add (`Cargo.toml`)
