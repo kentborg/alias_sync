@@ -88,18 +88,18 @@ failure).
 
 ## Timeouts
 
-| Parameter         | Value       | Description                              |
-|-------------------|-------------|------------------------------------------|
-| connect_timeout   | 30 seconds  | TCP connection establishment             |
-| handshake_timeout | 15 seconds  | TLS handshake completion                 |
-| request_timeout   | 60 seconds  | Full session: connect through response   |
+| Parameter           | Value      | Description                            |
+|---------------------|------------|----------------------------------------|
+| `connect_timeout`   | 30 seconds | TCP connection establishment           |
+| `handshake_timeout` | 15 seconds | TLS handshake completion               |
+| `request_timeout`   | 60 seconds | Full session: connect through response |
 
 ## Configuration
 
-| Setting      | Source      | Description                   |
-|--------------|-------------|-------------------------------|
-| listen_port  | config.toml | TCP port for the listener     |
-| peer_address | config.toml | host:port of the other peer   |
+| Setting        | Source      | Description                 |
+|----------------|-------------|-----------------------------|
+| `listen_port`  | config.toml | TCP port for the listener   |
+| `peer_address` | config.toml | host:port of the other peer |
 
 Certificate paths are fixed by convention, not configurable.
 

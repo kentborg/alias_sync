@@ -6,6 +6,15 @@ Synchronize an alias file between two servers so both maintain
 identical content. When one server modifies its file, the change
 propagates to the other.
 
+This protocol is two-way, between two, symmetrical servers. One can
+initiate as the client and the other reply as the server, or the
+reverse.
+
+This we designed for synchronizing e-mail alias files, but the
+protocol is actually indifferent to what kind of data it is. The data
+being synchronized needs to be something that can be sent as a blob
+and that can be hashed.
+
 ## Transport Requirements
 
 This protocol requires a transport that provides:
@@ -16,6 +25,16 @@ This protocol requires a transport that provides:
    correct peer
 4. **Distinct error conditions**: peer unreachable vs. peer busy
    vs. other failures
+5. **Local hash conflict**: Local data hashes to a different value
+   than the expected hash value.
+
+Note: session-exclusion on a given server needs to exclude from two
+sources. 
+
+1. A sync transaction that has been initiated locally (this machine as
+   the client), or
+2. A Sync transaction that has been initiated remotely (this machine
+   as the server).
 
 The reference transport is described in `communications.md`, but
 any implementation meeting these requirements is suitable (including
@@ -211,11 +230,16 @@ Both peers must normalize identically for hash comparison. See
 - Metadata comments: preserved as-is
 - Other content: preserved verbatim
 
+Note: This matters in our use, but from a protocol perspective all we
+care about is that the data be hasable.
+
 ## Conflict Detection (Pre-Transaction)
 
 Before accepting an `add`, query Postfix for configured alias
 sources (`postconf alias_maps`) and check each for the proposed
 alias. Reject with details if found. This is a read-only check.
+
+
 
 ## Verbs
 
@@ -223,8 +247,16 @@ Initial implementation: `add` only. The sync protocol transmits
 complete file content, not individual operations, so new verbs
 don't change the protocol.
 
+
 ## Future: Batching
 
 CLI may stage multiple changes locally, then commit as one
 transaction. The sync protocol is unchanged -- it always sends
 the complete file.
+
+
+## Implementation Note
+
+The Rust implementation should be generic, that is, it doesn't make
+any mention of e-mail or aliases, etc.
+
