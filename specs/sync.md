@@ -2,30 +2,29 @@
 
 ## Purpose
 
-Essentially a compare-and-swap between two peers, with crash
-recovery via transaction journaling.
+Essentially a compare-and-swap between two peers, with crash recovery
+via transaction journaling.
 
-Synchronize a blob of data between exactly two peers so both
-maintain identical content. When one peer modifies its data, the
-change propagates to the other.
+Synchronize a blob of data between exactly two peers so both maintain
+identical content. When one peer modifies its data, the change
+propagates to the other.
 
-This is a two-way protocol between two symmetric peers. Either
-can initiate as the client, with the other responding as the
-server.
+This is a two-way protocol between two symmetric peers. Either can
+initiate as the client, with the other responding as the server.
 
-The protocol is indifferent to what the data represents. It needs
-only to be sendable as a blob and fingerprintable.
+The protocol is indifferent to what the data represents. It needs only
+to be sendable as a blob and fingerprintable as with a hash.
 
 
 ## Transport Requirements
 
 This protocol requires a transport that provides:
 
-1. **Exclusive lock**: the application can hold a lock that
-   prevents both inbound and outbound sessions while held;
-   inbound sessions auto-acquire the lock for their duration
-2. **Request-response exchange**: send one message within the
-   lock, receive one reply
+1. **Exclusive lock**: the application can hold a lock that prevents
+   both inbound and outbound sessions while held; inbound sessions
+   auto-acquire the lock for their duration
+2. **Request-response exchange**: send one message within the lock,
+   receive one reply
 3. **Peer authentication**: each side knows it is talking to the
    correct peer
 4. **Distinct error conditions**: peer unreachable vs. peer busy
@@ -38,29 +37,29 @@ The exclusive lock must cover two sources of concurrent access:
 2. A remotely initiated transaction (this peer as server) -- the
    transport auto-acquires the lock for the handler's duration
 
-The reference transport is described in `communications.md`, but
-any implementation meeting these requirements is suitable
-(including in-memory channels for testing).
+The reference transport is described in `communications.md`, but any
+implementation meeting these requirements is suitable (including
+in-memory channels for testing).
 
 
 ## Storage Requirements
 
-The application provides three operations:
+The protocol provides three operations:
 
 - **read()**: return the current data in canonical form
-- **fingerprint(data)**: return a fingerprint of the data (an
-  opaque type comparable for equality; same data must always
-  produce the same fingerprint)
-- **write(data)**: replace the current data and perform any
-  necessary post-write actions
+- **fingerprint(data)**: return a fingerprint of the data (an opaque
+  type comparable for equality; same data must always produce the same
+  fingerprint, likely a hash)
+- **write(data)**: replace the current data and perform any necessary
+  post-write actions
 
 The sync protocol does not access data directly. It calls these
-operations. It never interprets data contents or computes
-fingerprints itself.
+operations. It never interprets data contents or computes fingerprints
+itself.
 
-Canonicalization (ensuring the same logical content always
-produces the same bytes) is the application's responsibility,
-handled within `read()` and the prepare step.
+Canonicalization (ensuring the same logical content always produces
+the same bytes) is the application's responsibility, handled within
+`read()` and the prepare step.
 
 
 ## Overview
@@ -70,18 +69,17 @@ Simplified two-phase commit with an idempotent responder:
 1. Initiator acquires the transport's exclusive lock
 2. Initiator reads current data, prepares new content, obtains
    fingerprints
-3. Initiator sends expected fingerprint and new content to
-   responder
+3. Initiator sends expected fingerprint and new content to responder
 4. Responder verifies fingerprints, applies change, responds
 5. Initiator commits locally on success
 6. Initiator releases the lock
 
-New content must be prepared after acquiring the lock and reading
-the current data, to prevent races between reading and sending.
+New content must be prepared after acquiring the lock and reading the
+current data, to prevent races between reading and sending.
 
-If the initiator crashes after the responder commits, the
-initiator simply resends. The responder recognizes the change is
-already applied and responds accordingly.
+If the initiator crashes after the responder commits, the initiator
+simply resends. The responder recognizes the change is already applied
+and responds accordingly.
 
 
 ## Request and Response
@@ -90,9 +88,10 @@ already applied and responds accordingly.
 
 The initiator sends:
 
-- **expected_fingerprint**: fingerprint of the current data, as
-  the initiator believes both peers have it
+- **expected_fingerprint**: fingerprint of the current data, as the
+  initiator believes both peers have it
 - **new_content**: the complete new data
+
 
 ### Response (Responder -> Initiator)
 
@@ -138,6 +137,9 @@ No "busy" check is needed here. The transport's exclusive lock
 guarantees that the handler is never called while a local
 transaction is in progress.
 
+TODO: Is there an easy way for us to `assert()` this as a double
+check?
+
 
 ## Initiator Flow
 
@@ -158,27 +160,26 @@ transaction is in progress.
 11. On other error: report to caller, remove transaction file
 12. Release lock
 
+
 ### On Error
 
-Any failure (prepare callback, transport, storage) follows
-the same rule: clean up based on how far the transaction got.
+Any failure (prepare callback, transport, storage) follows the same
+rule: clean up based on how far the transaction got.
 
-- **Before transaction file exists** (steps 1-5): release
-  lock, report error to caller. Nothing to clean up on disk.
-- **Transaction file exists, not yet marked sent** (step 6):
-  remove transaction file, release lock, report error to
-  caller.
-- **After transaction is marked sent** (steps 7-8): leave
-  transaction file for crash recovery, release lock, report
-  error to caller.
+- **Before transaction file exists** (steps 1-5): release lock, report
+  error to caller. Nothing to clean up on disk.
+- **Transaction file exists, not yet marked sent** (step 6): remove
+  transaction file, release lock, report error to caller.
+- **After transaction is marked sent** (steps 7-8): leave transaction
+  file for crash recovery, release lock, report error to caller.
+
 
 ### On Local Commit Failure (step 9)
 
-If `storage.write()` fails after the responder has already
-committed, the peers have diverged. Remove the transaction
-file, release the lock, and report the failure to the caller
-for manual resolution (same as a Mismatch -- the next sync
-attempt will detect the divergence).
+If `storage.write()` fails after the responder has already committed,
+the peers have diverged. Remove the transaction file, release the
+lock, and report the failure to the caller for manual resolution (same
+as a Mismatch -- the next sync attempt will detect the divergence).
 
 
 ## Transaction State
@@ -222,6 +223,7 @@ mutual exclusion.
 
 The responder is idempotent. Recovery is: **resend**.
 
+
 ### Recovery Table
 
 | Found State    | Recovery Action                                  |
@@ -229,9 +231,9 @@ The responder is idempotent. Recovery is: **resend**.
 | Stale staged   | Delete (never reached peer, no consistency risk) |
 | Stale sent     | Resend to peer, commit or fail based on response |
 
-"Stale" means the owning process is no longer running. The
-transport's exclusive lock is in-memory and dies with the
-process, so it is always free on recovery.
+"Stale" means the owning process is no longer running. The transport's
+exclusive lock is in-memory and dies with the process, so it is always
+free on recovery.
 
 Recovery runs under the lock: acquire, resend, commit or fail,
 release.
@@ -239,8 +241,8 @@ release.
 
 ## Implementation Note
 
-The Rust implementation should be generic. The sync module makes
-no mention of what the data represents. Data-specific logic
-(parsing, canonicalization, fingerprint algorithm, post-write
-actions, serialization format) belongs in the storage
-implementation and application layer.
+The Rust implementation should be generic. The sync module makes no
+mention of what the data represents. Data-specific logic (parsing,
+canonicalization, fingerprint algorithm, post-write actions,
+serialization format) belongs in the storage implementation and
+application layer.

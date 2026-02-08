@@ -3,11 +3,12 @@
 ## Purpose
 
 How the generic sync and communications protocols are used to
-synchronize email aliases between two Postfix mail servers.
+synchronize email aliases between two symmetric Postfix mail servers.
 
 This document covers the application-specific logic that sits
 above the two generic layers. It is not a protocol spec; it is
 guidance for implementation.
+
 
 ## Architecture
 
@@ -15,7 +16,7 @@ guidance for implementation.
 +--------------------------------------------------+
 |  Application Layer (this document)               |
 |  Alias parsing, normalization, conflict checks,  |
-|  newaliases, confirmation email, entry points    |
+|  postalias, confirmation email, entry points     |
 +--------------------------------------------------+
 |  Sync Protocol (sync.md)                         |
 |  Fingerprint verification, two-phase commit,     |
@@ -27,9 +28,24 @@ guidance for implementation.
 +--------------------------------------------------+
 ```
 
+
+## Verbs
+
+Initial implementation: `add` only, add a new alias to alias files on
+both e-mail servers.
+
+Future verbs (these don't change the sync protocol, which always
+sends complete file content):
+- `delete(alias)` -- remove an entry
+- `modify-destination(alias, new_destination)` -- change RHS
+- `modify-alias(old_alias, new_alias)` -- change LHS
+- `modify-comment(alias, new_description)` -- change metadata
+
+
+
 ## Entry Points
 
-### Email-triggered (initial implementation)
+### Email-triggered
 
 1. User sends a specially formatted email to the alias-creation
    address
@@ -38,23 +54,26 @@ guidance for implementation.
    recipient address as a command-line argument
 4. Program authenticates the sender (SASL, via Postfix-provided
    environment)
-5. Program parses the email to extract: alias name, destination,
-   description
+5. Program parses the email to extract: alias name, source domain,
+   destination, description
 6. Program checks for conflicts (see below)
 7. Program calls the sync protocol with a prepare callback that
    adds the alias to the current file
-8. On success: send confirmation email to the new alias
+8. On success: send confirmation email to the new alias at the source
+   domain
 9. On failure: report error (stderr back to Postfix, which
    generates a bounce or notification)
 
-### CLI (future)
+
+### CLI
 
 1. Admin runs a command on either server
 2. Program checks for conflicts
 3. Program calls the sync protocol
 4. Results reported to the terminal
 
-### Inbound sync (server role)
+
+### Inbound, E-mail Triggered (server role)
 
 Handled automatically. The daemon listens via the communications
 transport. When the peer connects, the transport acquires the
@@ -62,10 +81,16 @@ exclusive lock, the sync protocol's responder logic runs, and
 the storage callbacks handle alias-file-specific work.
 
 
+### Inbound, CLI Triggered (server role)
+
+TODO
+
+
 ## Storage Implementation
 
-The sync protocol requires three operations: `read()`,
-`fingerprint(data)`, and `write(data)`. For alias sync:
+The sync protocol requires three operations for alias sync: `read()`,
+`fingerprint(data)`, and `write(data)`.
+
 
 ### read()
 
@@ -80,6 +105,7 @@ The sync protocol requires three operations: `read()`,
 Normalization ensures that both peers produce the same
 fingerprint for logically identical files.
 
+
 ### fingerprint(data)
 
 Compute a SHA-256 hash of the data. Return it as a hex string.
@@ -88,14 +114,15 @@ Both peers must use the same algorithm. SHA-256 is sufficient
 for detecting divergence (this is not a security application
 of hashing; it's a consistency check).
 
+
 ### write(data)
 
 1. Write the data to `ALIAS_FILE_PATH` (atomically: write to
    temp file, rename into place)
-2. Run `newaliases` to rebuild the Postfix alias database
+2. Run `postalias` to rebuild the Postfix alias database
 
-Both steps must succeed. If `newaliases` fails, the write should
-be rolled back (restore the previous file).
+Both steps must succeed. If `postalias` fails, this is an error, the
+write should be rolled back (restore the previous file).
 
 
 ## Wire Format
@@ -104,10 +131,12 @@ The sync protocol defines abstract request and response types.
 For our implementation, they are serialized as JSON for the
 communications transport.
 
+
 ### Sync Request
 
 ```json
 {
+  "timestamp": "ISO 8601 with time and zone",
   "transaction_id": "randomly generated UUID",
   "expected_fingerprint": "SHA-256 hex string",
   "new_content": "complete new alias file content"
@@ -116,6 +145,7 @@ communications transport.
 
 The `transaction_id` is not used by the sync protocol itself.
 It is added by the application for debugging and log correlation.
+
 
 ### Sync Responses
 
@@ -138,6 +168,11 @@ It is added by the application for debugging and log correlation.
 }
 ```
 
+This is caused by mismatch between the aliases on the two systems,
+probably because some file was edited by hand and is inconsistent
+between the two.
+
+
 **Error:**
 ```json
 {
@@ -147,19 +182,16 @@ It is added by the application for debugging and log correlation.
 }
 ```
 
+This is caused by some other error. It could be a full disk or a
+permissions problem, or it could be a bug in the program.
 
-## Transaction File Format
 
-The sync protocol requires that transactions be persisted to
-disk for crash recovery. For our implementation, transaction
-files are JSON:
 
-```json
-{
-  "expected_fingerprint": "SHA-256 hex string",
-  "new_content": "complete new alias file content"
-}
-```
+## Transaction Files
+
+The sync protocol requires that transactions be persisted to disk for
+crash recovery. The format is the same as the "Sync Request" format.
+
 
 Files are named `staged.PID_xxxxx` or `sent.PID_xxxxx`, where
 the PID identifies the owning process. The filesystem's
@@ -199,26 +231,17 @@ reject with details:
 This is a read-only check. The program never modifies files other
 than `ALIAS_FILE_PATH`.
 
-
-## Verbs
-
-Initial implementation: `add` only.
-
-Future verbs (these don't change the sync protocol, which always
-sends complete file content):
-- `delete(alias)` -- remove an entry
-- `modify-destination(alias, new_destination)` -- change RHS
-- `modify-alias(old_alias, new_alias)` -- change LHS
-- `modify-comment(alias, new_description)` -- change metadata
+IMPLEMENT: Does an alias collision between multiple aliases files get
+reported by `postalias`? Of not, how do we detect that?
 
 
 ## Post-Commit Actions
 
 After a successful sync (both peers have the new content):
 
-- **Confirmation email**: sent to the new alias address, on the
+- **Confirmation email**: sent to the new alias address, "at" the
   originating server's domain. Confirms the alias is working.
-- **newaliases**: already handled by `storage.write()` on both
+- **postalias**: already handled by `storage.write()` on both
   peers.
 
 
@@ -230,7 +253,7 @@ automatically:
 - **Mismatch**: the peers' files have diverged; manual
   resolution required
 - Persistent sync failures (peer unreachable for extended period)
-- `newaliases` failure
+- `postalias` failure
 
 For email-triggered requests, notification is via email to the
 administrator. For CLI usage, errors go directly to the terminal.
@@ -238,23 +261,31 @@ administrator. For CLI usage, errors go directly to the terminal.
 
 ## Daemon Monitoring
 
-The daemon watches the transaction file directory for crash
-recovery:
+The daemon watches the transaction file directory (probably using
+`inotify`) for crash recovery:
 
 1. New sent file appears -> start a timer (~2x typical
    transaction time)
 2. Sent file disappears within timer -> done, cancel timer
 3. Timer fires, PID alive -> process is wedged, kill it
 4. Timer fires, PID dead -> orphan detected
-5. Acquire transport lock, retry the transaction from the sent
-   file
-6. If peer unreachable, back off retry interval (max 5 minutes)
+5. Acquire transport lock, retry the transaction from the sent file
+
+   TODO: Does the daemon do this? Or does it fire off a new client
+   transaction?
+
+6. If peer unreachable, back off retry interval (max 5 minutes) 
+
+   TODO: Can we make this step go away by letting the sent file
+   trigger us?
 
 The normal case (sent file appears and disappears within seconds)
 should be lightweight -- just a timer set and cancelled.
 
 
 ## Code Examples
+
+TODO: These examples need explanatory text saying what they are.
 
 How the layers connect, in Rust-like pseudocode.
 
@@ -284,7 +315,7 @@ impl SyncStorage for AliasStorage {
 
     fn write(&self, data: &[u8]) -> Result<()> {
         atomic_write(&self.alias_path, data)?;
-        run_newaliases()
+        run_postalias()
     }
 }
 ```
