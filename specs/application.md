@@ -19,8 +19,8 @@ guidance for implementation.
 |  postalias, confirmation email, entry points     |
 +--------------------------------------------------+
 |  Sync Protocol (sync.md)                         |
-|  Fingerprint verification, two-phase commit,     |
-|  crash recovery -- generic blob synchronization  |
+|  Exclusive lock, fingerprint verification,       |
+|  two-phase commit, crash recovery                |
 +--------------------------------------------------+
 |  Communications Protocol (communications.md)     |
 |  mTLS, message framing --                        |
