@@ -23,7 +23,7 @@ guidance for implementation.
 |  crash recovery -- generic blob synchronization  |
 +--------------------------------------------------+
 |  Communications Protocol (communications.md)     |
-|  mTLS, message framing, exclusive lock --        |
+|  mTLS, message framing --                        |
 |  generic secure point-to-point messaging         |
 +--------------------------------------------------+
 ```
@@ -76,9 +76,9 @@ sends complete file content):
 ### Inbound, E-mail Triggered (server role)
 
 Handled automatically. The daemon listens via the communications
-transport. When the peer connects, the transport acquires the
-exclusive lock, the sync protocol's responder logic runs, and
-the storage callbacks handle alias-file-specific work.
+transport. When the peer connects, the sync protocol's responder
+logic runs (acquiring the lock, checking fingerprints), and the
+storage callbacks handle alias-file-specific work.
 
 
 ### Inbound, CLI Triggered (server role)
@@ -157,6 +157,11 @@ It is added by the application for debugging and log correlation.
 **Already done:**
 ```json
 {"transaction_id": "UUID", "type": "already_done"}
+```
+
+**Busy:**
+```json
+{"transaction_id": "UUID", "type": "busy"}
 ```
 
 **Mismatch:**
@@ -269,7 +274,7 @@ The daemon watches the transaction file directory (probably using
 2. Sent file disappears within timer -> done, cancel timer
 3. Timer fires, PID alive -> process is wedged, kill it
 4. Timer fires, PID dead -> orphan detected
-5. Acquire transport lock, retry the transaction from the sent file
+5. Acquire sync lock, retry the transaction from the sent file
 
    TODO: Does the daemon do this? Or does it fire off a new client
    transaction?
