@@ -18,8 +18,8 @@ guidance for implementation.
 |  newaliases, confirmation email, entry points    |
 +--------------------------------------------------+
 |  Sync Protocol (sync.md)                         |
-|  Hash verification, two-phase commit, crash      |
-|  recovery -- generic blob synchronization        |
+|  Fingerprint verification, two-phase commit,     |
+|  crash recovery -- generic blob synchronization  |
 +--------------------------------------------------+
 |  Communications Protocol (communications.md)     |
 |  mTLS, message framing, exclusive lock --        |
@@ -61,12 +61,13 @@ transport. When the peer connects, the transport acquires the
 exclusive lock, the sync protocol's responder logic runs, and
 the storage callbacks handle alias-file-specific work.
 
+
 ## Storage Implementation
 
-The sync protocol requires `read_current()` and `write(data)`.
-For alias sync:
+The sync protocol requires three operations: `read()`,
+`fingerprint(data)`, and `write(data)`. For alias sync:
 
-### read_current()
+### read()
 
 1. Read the alias file from `ALIAS_FILE_PATH`
 2. Normalize it (see alias-file-format.md for rules):
@@ -76,9 +77,16 @@ For alias sync:
    - Other content: preserved verbatim
 3. Return the normalized content
 
-Normalization ensures that both peers produce the same hash for
-logically identical files. This is critical -- the sync protocol
-relies on deterministic hashing.
+Normalization ensures that both peers produce the same
+fingerprint for logically identical files.
+
+### fingerprint(data)
+
+Compute a SHA-256 hash of the data. Return it as a hex string.
+
+Both peers must use the same algorithm. SHA-256 is sufficient
+for detecting divergence (this is not a security application
+of hashing; it's a consistency check).
 
 ### write(data)
 
@@ -88,6 +96,76 @@ relies on deterministic hashing.
 
 Both steps must succeed. If `newaliases` fails, the write should
 be rolled back (restore the previous file).
+
+
+## Wire Format
+
+The sync protocol defines abstract request and response types.
+For our implementation, they are serialized as JSON for the
+communications transport.
+
+### Sync Request
+
+```json
+{
+  "transaction_id": "randomly generated UUID",
+  "expected_fingerprint": "SHA-256 hex string",
+  "new_content": "complete new alias file content"
+}
+```
+
+The `transaction_id` is not used by the sync protocol itself.
+It is added by the application for debugging and log correlation.
+
+### Sync Responses
+
+**Committed:**
+```json
+{"transaction_id": "UUID", "type": "committed"}
+```
+
+**Already done:**
+```json
+{"transaction_id": "UUID", "type": "already_done"}
+```
+
+**Mismatch:**
+```json
+{
+  "transaction_id": "UUID",
+  "type": "mismatch",
+  "message": "Human-readable description"
+}
+```
+
+**Error:**
+```json
+{
+  "transaction_id": "UUID",
+  "type": "error",
+  "message": "Human-readable description"
+}
+```
+
+
+## Transaction File Format
+
+The sync protocol requires that transactions be persisted to
+disk for crash recovery. For our implementation, transaction
+files are JSON:
+
+```json
+{
+  "expected_fingerprint": "SHA-256 hex string",
+  "new_content": "complete new alias file content"
+}
+```
+
+Files are named `staged.PID_xxxxx` or `sent.PID_xxxxx`, where
+the PID identifies the owning process. The filesystem's
+modification time is used for staleness checks (no timestamp
+field needed in the file).
+
 
 ## Prepare Callback
 
@@ -102,6 +180,7 @@ new content, under the exclusive lock. For an `add` operation:
 
 This runs between acquiring the lock and sending the request,
 so the file cannot change between reading and sending.
+
 
 ## Conflict Detection
 
@@ -120,6 +199,7 @@ reject with details:
 This is a read-only check. The program never modifies files other
 than `ALIAS_FILE_PATH`.
 
+
 ## Verbs
 
 Initial implementation: `add` only.
@@ -131,6 +211,7 @@ sends complete file content):
 - `modify-alias(old_alias, new_alias)` -- change LHS
 - `modify-comment(alias, new_description)` -- change metadata
 
+
 ## Post-Commit Actions
 
 After a successful sync (both peers have the new content):
@@ -140,18 +221,20 @@ After a successful sync (both peers have the new content):
 - **newaliases**: already handled by `storage.write()` on both
   peers.
 
+
 ## Admin Notification
 
 The administrator is notified for errors that cannot be resolved
 automatically:
 
-- `hash_mismatch`: the peers' files have diverged; manual
+- **Mismatch**: the peers' files have diverged; manual
   resolution required
 - Persistent sync failures (peer unreachable for extended period)
 - `newaliases` failure
 
 For email-triggered requests, notification is via email to the
 administrator. For CLI usage, errors go directly to the terminal.
+
 
 ## Daemon Monitoring
 
@@ -169,6 +252,85 @@ recovery:
 
 The normal case (sent file appears and disappears within seconds)
 should be lightweight -- just a timer set and cancelled.
+
+
+## Code Examples
+
+How the layers connect, in Rust-like pseudocode.
+
+### The storage trait (defined by sync module, generic)
+
+```rust
+trait SyncStorage {
+    fn read(&self) -> Result<Vec<u8>>;
+    fn fingerprint(&self, data: &[u8]) -> String;
+    fn write(&self, data: &[u8]) -> Result<()>;
+}
+```
+
+### Application's implementation
+
+```rust
+impl SyncStorage for AliasStorage {
+    fn read(&self) -> Result<Vec<u8>> {
+        let raw = fs::read_to_string(&self.alias_path)?;
+        let normalized = normalize_alias_file(&raw);
+        Ok(normalized.into_bytes())
+    }
+
+    fn fingerprint(&self, data: &[u8]) -> String {
+        sha256_hex(data)
+    }
+
+    fn write(&self, data: &[u8]) -> Result<()> {
+        atomic_write(&self.alias_path, data)?;
+        run_newaliases()
+    }
+}
+```
+
+### Application entry point
+
+```rust
+fn handle_alias_request(
+    sync: &SyncEngine,
+    email: &ParsedEmail,
+) -> Result<()> {
+    let alias = extract_alias_request(email)?;
+    check_postfix_conflicts(&alias)?;
+
+    sync.initiate(|current_data| {
+        let mut file = parse_alias_file(current_data)?;
+        file.add(&alias.name, &alias.dest, &alias.desc)?;
+        Ok(file.normalize())
+    })?;
+
+    send_confirmation(&alias)?;
+    Ok(())
+}
+```
+
+The sync engine holds references to the transport and storage.
+The closure receives the current data (already canonical, read
+under the lock) and returns the new content.
+
+### Inbound handler (called by transport automatically)
+
+```rust
+// Registered once at startup:
+sync.listen();  // installs the responder as the transport handler
+
+// Under the hood, the sync module's responder does:
+//   current = storage.read()
+//   current_fp = storage.fingerprint(current)
+//   new_fp = storage.fingerprint(request.new_content)
+//   ... compare and respond ...
+```
+
+The application's storage callbacks (`read`, `fingerprint`,
+`write`) handle all alias-specific work. The sync module
+orchestrates the protocol without knowing what the data is.
+
 
 ## Future: Batching
 

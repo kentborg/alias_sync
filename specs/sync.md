@@ -2,16 +2,16 @@
 
 ## Purpose
 
-Synchronize a blob of data between exactly two peers so both maintain
-identical content. When one peer modifies its data, the change
-propagates to the other.
+Synchronize a blob of data between exactly two peers so both
+maintain identical content. When one peer modifies its data, the
+change propagates to the other.
 
 This is a two-way protocol between two symmetrical peers. Either
 can initiate as the client, with the other responding as the
 server.
 
 The protocol is indifferent to what the data represents. It needs
-only to be sendable as a blob and hashable.
+only to be sendable as a blob and fingerprintable.
 
 
 ## Transport Requirements
@@ -42,26 +42,34 @@ any implementation meeting these requirements is suitable
 
 ## Storage Requirements
 
-The application provides two operations:
+The application provides three operations:
 
-- **read_current()**: return the current data, in a canonical form
-  suitable for hashing (the same logical content must always
-  produce the same hash)
+- **read()**: return the current data in canonical form
+- **fingerprint(data)**: return a fingerprint of the data (an
+  opaque string; same data must always produce the same
+  fingerprint)
 - **write(data)**: replace the current data and perform any
   necessary post-write actions
 
-The sync protocol does not read or write data directly. It
-calls these operations.
+The sync protocol does not access data directly. It calls these
+operations. It never interprets data contents or computes
+fingerprints itself.
+
+Canonicalization (ensuring the same logical content always
+produces the same bytes) is the application's responsibility,
+handled within `read()` and the prepare step.
+
 
 ## Overview
 
 Simplified two-phase commit with an idempotent responder:
 
 1. Initiator acquires the transport's exclusive lock
-2. Initiator reads current data, prepares new content, computes
-   expected hash
-3. Initiator sends expected hash and new content to responder
-4. Responder verifies hashes, applies change, responds
+2. Initiator reads current data, prepares new content, obtains
+   fingerprints
+3. Initiator sends expected fingerprint and new content to
+   responder
+4. Responder verifies fingerprints, applies change, responds
 5. Initiator commits locally on success
 6. Initiator releases the lock
 
@@ -72,44 +80,32 @@ If the initiator crashes after the responder commits, the
 initiator simply resends. The responder recognizes the change is
 already applied and responds accordingly.
 
-## Messages
+
+## Request and Response
 
 ### Request (Initiator -> Responder)
 
-```json
-{
-  "transaction_id": "UUID (for debugging/correlation)",
-  "type": "transaction",
-  "expected_hash": "SHA-256 of current data",
-  "new_content": "the new data"
-}
-```
+The initiator sends:
 
-`expected_hash` is what the initiator believes both peers'
-data currently hashes to. `new_content` is the desired state
-after the transaction.
+- **expected_fingerprint**: fingerprint of the current data, as
+  the initiator believes both peers have it
+- **new_content**: the complete new data
 
-### Responses (Responder -> Initiator)
+### Response (Responder -> Initiator)
 
-**Committed** -- change applied successfully:
-```json
-{"transaction_id": "UUID", "type": "committed"}
-```
+One of:
 
-**Already done** -- responder already has this content:
-```json
-{"transaction_id": "UUID", "type": "already_done"}
-```
+- **Committed**: change applied successfully
+- **AlreadyDone**: responder already has this content
+- **Mismatch**: responder's current data doesn't match
+  expected_fingerprint (data has diverged; requires intervention
+  outside the protocol)
+- **Error**: something else went wrong (with a reason)
 
-**Error**:
-```json
-{
-  "transaction_id": "UUID",
-  "type": "error",
-  "code": "hash_mismatch|invalid|internal",
-  "message": "Human-readable description"
-}
-```
+Serialization of these types to a wire format is not specified
+by this protocol. The application and transport determine the
+encoding.
+
 
 ## Responder Logic
 
@@ -117,24 +113,23 @@ The responder's handler is called by the transport while the
 exclusive lock is held (auto-acquired for inbound sessions).
 
 ```
-current_hash = SHA-256(storage.read_current())
+current_data = storage.read()
+current_fp = storage.fingerprint(current_data)
+new_fp = storage.fingerprint(new_content)
 
-if current_hash == SHA-256(new_content):
-    -> "already_done"
-else if current_hash == expected_hash:
+if current_fp == new_fp:
+    -> AlreadyDone
+else if current_fp == expected_fingerprint:
     storage.write(new_content)
-    -> "committed"
+    -> Committed
 else:
-    -> "hash_mismatch" error
+    -> Mismatch
 ```
 
 No "busy" check is needed here. The transport's exclusive lock
 guarantees that the handler is never called while a local
 transaction is in progress.
 
-`hash_mismatch` means the peers' data has diverged unexpectedly
-(manual edit, failed previous sync). This requires intervention
-outside the protocol.
 
 ## Initiator Flow
 
@@ -142,52 +137,46 @@ outside the protocol.
 
 1. Acquire transport exclusive lock (fails if busy)
 2. Check for stale transaction files; handle recovery first
-3. Read current data via storage
+3. Read current data via `storage.read()`
 4. Prepare new content (application-specific, under the lock)
-5. Compute `expected_hash` = SHA-256 of current data
-6. Write staged transaction file
-7. Rename staged -> sent (before any network activity)
+5. Compute `expected_fingerprint` via `storage.fingerprint()`
+6. Persist transaction to disk (see Transaction State)
+7. Mark transaction as sent (before any network activity)
 8. Send request via transport, receive response
-9. On `committed` or `already_done`:
-   - Write new content via storage
-   - Delete sent file
-10. On `hash_mismatch`: report to caller, delete sent file
-11. On other error: report to caller, delete sent file
+9. On **Committed** or **AlreadyDone**:
+   - Write new content via `storage.write()`
+   - Remove transaction file
+10. On **Mismatch**: report to caller, remove transaction file
+11. On other error: report to caller, remove transaction file
 12. Release lock
 
 ### On Transport Error
 
-- **Before sent file exists** (steps 1-6): delete staged file,
-  release lock, report error to caller
-- **After sent file exists** (steps 7-8): leave sent file for
-  crash recovery, release lock, report error to caller
+- **Before transaction is marked sent** (steps 1-6): remove
+  transaction file, release lock, report error to caller
+- **After transaction is marked sent** (steps 7-8): leave
+  transaction file for crash recovery, release lock, report
+  error to caller
+
 
 ## Transaction State
 
-| State  | Artifact           | Meaning                        |
-|--------|--------------------|--------------------------------|
-| IDLE   | none               | No transaction in progress     |
-| STAGED | `staged.PID_xxxxx` | Prepared, not yet sent         |
-| SENT   | `sent.PID_xxxxx`   | Sent or ready to send          |
+| State  | Meaning                               |
+|--------|---------------------------------------|
+| IDLE   | No transaction in progress            |
+| STAGED | Transaction persisted, not yet sent   |
+| SENT   | Sent or ready to send                 |
 
-The staged file exists only briefly before being renamed to sent.
-The rename happens before any network activity, so a crash after
-sending always leaves a sent file (never a staged file with data
-in flight).
+The staged state exists only briefly before being marked sent.
+The transition to sent happens before any network activity, so
+a crash after sending always leaves the transaction in the sent
+state (never staged with data potentially in flight).
 
-The PID identifies the owning process, used to detect crashes.
+Transaction files must persist the expected fingerprint and new
+content. They must be identifiable as owned by a specific
+process (for stale transaction detection). The format and any
+additional metadata are implementation choices.
 
-### Transaction File Format
-
-```json
-{
-  "created": "ISO-8601 timestamp",
-  "expected_hash": "SHA-256 hex string",
-  "new_content": "the new data"
-}
-```
-
-Same format for both staged and sent files.
 
 ## Collision Handling
 
@@ -201,33 +190,35 @@ All collision scenarios are handled at the transport level:
 - Both peers initiate simultaneously: both see the other as busy,
   natural retry timing resolves
 
-The staged/sent files serve crash recovery only (see below),
-not mutual exclusion.
+Transaction files serve crash recovery only (see below), not
+mutual exclusion.
+
 
 ## Crash Recovery
 
 ### Principle
 
-The responder is idempotent. Recovery is: **resend the sent
-file**.
+The responder is idempotent. Recovery is: **resend**.
 
 ### Recovery Table
 
 | Found State    | Recovery Action                                  |
 |----------------|--------------------------------------------------|
-| Stale `staged` | Delete (never reached peer, no consistency risk) |
-| Stale `sent`   | Resend to peer, commit or fail based on response |
+| Stale staged   | Delete (never reached peer, no consistency risk) |
+| Stale sent     | Resend to peer, commit or fail based on response |
 
-"Stale" means the PID in the filename does not correspond to a
-running process. The transport's exclusive lock is in-memory and
-dies with the process, so it is always free on recovery.
+"Stale" means the owning process is no longer running. The
+transport's exclusive lock is in-memory and dies with the
+process, so it is always free on recovery.
 
 Recovery runs under the lock: acquire, resend, commit or fail,
 release.
+
 
 ## Implementation Note
 
 The Rust implementation should be generic. The sync module makes
 no mention of what the data represents. Data-specific logic
-(parsing, normalization, post-write actions) belongs in the
-storage implementation provided by the application.
+(parsing, canonicalization, fingerprint algorithm, post-write
+actions, serialization format) belongs in the storage
+implementation and application layer.
