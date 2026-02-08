@@ -2,6 +2,9 @@
 
 ## Purpose
 
+Essentially a compare-and-swap between two peers, with crash
+recovery via transaction journaling.
+
 Synchronize a blob of data between exactly two peers so both
 maintain identical content. When one peer modifies its data, the
 change propagates to the other.

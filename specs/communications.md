@@ -2,6 +2,9 @@
 
 ## Purpose
 
+A thin request-response transport over mTLS, with an exclusive
+lock the application can hold wider than a single exchange.
+
 A secure, point-to-point messaging protocol between exactly two
 servers. Application-agnostic: it delivers JSON messages without
 interpreting their content.
