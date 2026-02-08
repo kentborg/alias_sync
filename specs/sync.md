@@ -6,7 +6,7 @@ Synchronize a blob of data between exactly two peers so both
 maintain identical content. When one peer modifies its data, the
 change propagates to the other.
 
-This is a two-way protocol between two symmetrical peers. Either
+This is a two-way protocol between two symmetric peers. Either
 can initiate as the client, with the other responding as the
 server.
 
@@ -117,6 +117,11 @@ current_data = storage.read()
 current_fp = storage.fingerprint(current_data)
 new_fp = storage.fingerprint(new_content)
 
+# Check order matters: AlreadyDone must come first.
+# During crash recovery the initiator resends with a stale
+# expected_fingerprint, but new_content already matches.
+# Checking new_fp first gives the correct AlreadyDone response.
+
 if current_fp == new_fp:
     -> AlreadyDone
 else if current_fp == expected_fingerprint:
@@ -150,13 +155,27 @@ transaction is in progress.
 11. On other error: report to caller, remove transaction file
 12. Release lock
 
-### On Transport Error
+### On Error
 
-- **Before transaction is marked sent** (steps 1-6): remove
-  transaction file, release lock, report error to caller
+Any failure (prepare callback, transport, storage) follows
+the same rule: clean up based on how far the transaction got.
+
+- **Before transaction file exists** (steps 1-5): release
+  lock, report error to caller. Nothing to clean up on disk.
+- **Transaction file exists, not yet marked sent** (step 6):
+  remove transaction file, release lock, report error to
+  caller.
 - **After transaction is marked sent** (steps 7-8): leave
   transaction file for crash recovery, release lock, report
-  error to caller
+  error to caller.
+
+### On Local Commit Failure (step 9)
+
+If `storage.write()` fails after the responder has already
+committed, the peers have diverged. Remove the transaction
+file, release the lock, and report the failure to the caller
+for manual resolution (same as a Mismatch -- the next sync
+attempt will detect the divergence).
 
 
 ## Transaction State
