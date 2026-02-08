@@ -46,8 +46,8 @@ The application provides three operations:
 
 - **read()**: return the current data in canonical form
 - **fingerprint(data)**: return a fingerprint of the data (an
-  opaque string; same data must always produce the same
-  fingerprint)
+  opaque type comparable for equality; same data must always
+  produce the same fingerprint)
 - **write(data)**: replace the current data and perform any
   necessary post-write actions
 
