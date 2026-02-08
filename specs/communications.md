@@ -11,7 +11,8 @@ Provides:
 - **Mutual authentication** via TLS client certificates
 - **Encryption** via TLS 1.3
 - **Message framing** for discrete JSON payloads
-- **Session exclusion**: at most one exchange in progress at a time
+- **Exclusive lock**: at most one exchange in progress at a time,
+  with application control over the exclusion window
 
 ## Peers
 
@@ -32,20 +33,51 @@ request-response exchange occurs:
 4. Responder sends one framed message (the response)
 5. Connection closes
 
-## Session Exclusion
+## Exclusive Lock
 
-Each peer permits at most one active session at a time, whether
-inbound or outbound. The exclusion lock is acquired before any
-connection activity and released when the session ends.
+The transport provides an exclusive lock that the application can
+hold wider than a single session. This coordinates both local and
+remote exclusion: while the lock is held, no inbound sessions are
+accepted.
 
-- **Outbound attempt while locally busy**: fails immediately
-- **Inbound connection while locally busy**: complete the TLS
-  handshake (to authenticate the peer), send a busy rejection
-  frame, close
+### Outbound (application-initiated)
 
-If both peers attempt to initiate simultaneously, both may see the
-other as busy. Both callers receive an error. Natural retry timing
-resolves this.
+1. Application calls `acquire_exclusive()`, receiving a guard
+2. Application does local work (e.g., prepares data) while holding
+   the guard -- inbound connections are rejected during this time
+3. Application calls `guard.exchange(request)` to open a session,
+   send a request, and receive a response
+4. Application does more local work (e.g., commits results)
+5. Application releases the guard (lock released, inbound
+   connections accepted again)
+
+If `acquire_exclusive()` fails, the lock is already held (either
+by a local outbound operation or by an active inbound handler).
+This is reported as "locally busy."
+
+### Inbound (peer-initiated)
+
+When the lock is free and a peer connects:
+
+1. Transport acquires the lock
+2. TLS handshake
+3. Transport receives the framed request
+4. Transport calls the application's handler with the request
+5. Handler returns a response
+6. Transport sends the framed response, closes connection
+7. Transport releases the lock
+
+When the lock is held and a peer connects:
+
+1. TLS handshake (to authenticate the peer)
+2. Transport sends a busy rejection frame
+3. Connection closes
+
+### Simultaneous Attempts
+
+If both peers attempt to acquire their locks and connect at the
+same time, both may see the other as busy. Both callers receive
+an error. Natural retry timing resolves this.
 
 ## Wire Format
 
@@ -110,7 +142,7 @@ Certificate paths are fixed by convention, not configurable.
 | Peer unreachable      | TCP connect timeout or refusal         |
 | Certificate mismatch  | TLS handshake failure                  |
 | Peer busy             | Received busy rejection frame          |
-| Locally busy          | Outbound request rejected immediately  |
+| Locally busy          | `acquire_exclusive()` fails            |
 | Message too large     | Connection closed, error returned      |
 | Invalid framing       | Connection closed, error returned      |
 
@@ -119,7 +151,10 @@ Certificate paths are fixed by convention, not configurable.
 From the application's perspective, the transport exposes:
 
 ```
-connect_and_exchange(request) -> Result<response, TransportError>
+acquire_exclusive() -> Result<Guard, TransportError>
+Guard.exchange(request) -> Result<response, TransportError>
+Guard.release()  // or implicit on drop
+
 listen(handler: fn(request) -> response)
 ```
 

@@ -2,57 +2,75 @@
 
 ## Purpose
 
-Synchronize an alias file between two servers so both maintain
-identical content. When one server modifies its file, the change
+Synchronize a blob of data between exactly two peers so both maintain
+identical content. When one peer modifies its data, the change
 propagates to the other.
 
-This protocol is two-way, between two, symmetrical servers. One can
-initiate as the client and the other reply as the server, or the
-reverse.
+This is a two-way protocol between two symmetrical peers. Either
+can initiate as the client, with the other responding as the
+server.
 
-This we designed for synchronizing e-mail alias files, but the
-protocol is actually indifferent to what kind of data it is. The data
-being synchronized needs to be something that can be sent as a blob
-and that can be hashed.
+The protocol is indifferent to what the data represents. It needs
+only to be sendable as a blob and hashable.
+
 
 ## Transport Requirements
 
 This protocol requires a transport that provides:
 
-1. **Request-response exchange**: send one message, receive one reply
-2. **Session exclusion**: at most one exchange active at a time
+1. **Exclusive lock**: the application can hold a lock that
+   prevents both inbound and outbound sessions while held;
+   inbound sessions auto-acquire the lock for their duration
+2. **Request-response exchange**: send one message within the
+   lock, receive one reply
 3. **Peer authentication**: each side knows it is talking to the
    correct peer
 4. **Distinct error conditions**: peer unreachable vs. peer busy
-   vs. other failures
-5. **Local hash conflict**: Local data hashes to a different value
-   than the expected hash value.
+   vs. locally busy vs. other failures
 
-Note: session-exclusion on a given server needs to exclude from two
-sources. 
+The exclusive lock must cover two sources of concurrent access:
 
-1. A sync transaction that has been initiated locally (this machine as
-   the client), or
-2. A Sync transaction that has been initiated remotely (this machine
-   as the server).
+1. A locally initiated transaction (this peer as client) -- the
+   application holds the lock from before staging through commit
+2. A remotely initiated transaction (this peer as server) -- the
+   transport auto-acquires the lock for the handler's duration
 
 The reference transport is described in `communications.md`, but
-any implementation meeting these requirements is suitable (including
-in-memory channels for testing).
+any implementation meeting these requirements is suitable
+(including in-memory channels for testing).
+
+
+## Storage Requirements
+
+The application provides two operations:
+
+- **read_current()**: return the current data, in a canonical form
+  suitable for hashing (the same logical content must always
+  produce the same hash)
+- **write(data)**: replace the current data and perform any
+  necessary post-write actions
+
+The sync protocol does not read or write data directly. It
+calls these operations.
 
 ## Overview
 
 Simplified two-phase commit with an idempotent responder:
 
-1. Initiator prepares new file content and records expected current
-   state
-2. Initiator sends both to responder
-3. Responder verifies state, applies change, responds
-4. Initiator commits locally on success
+1. Initiator acquires the transport's exclusive lock
+2. Initiator reads current data, prepares new content, computes
+   expected hash
+3. Initiator sends expected hash and new content to responder
+4. Responder verifies hashes, applies change, responds
+5. Initiator commits locally on success
+6. Initiator releases the lock
 
-If the initiator crashes after the responder commits, the initiator
-simply resends. The responder recognizes the change is already
-applied and responds accordingly.
+New content must be prepared after acquiring the lock and reading
+the current data, to prevent races between reading and sending.
+
+If the initiator crashes after the responder commits, the
+initiator simply resends. The responder recognizes the change is
+already applied and responds accordingly.
 
 ## Messages
 
@@ -62,14 +80,14 @@ applied and responds accordingly.
 {
   "transaction_id": "UUID (for debugging/correlation)",
   "type": "transaction",
-  "expected_hash": "SHA-256 of normalized current alias file",
-  "new_file_content": "complete new alias file content"
+  "expected_hash": "SHA-256 of current data",
+  "new_content": "the new data"
 }
 ```
 
-`expected_hash` is what the initiator believes both files currently
-contain. `new_file_content` is the desired state after the
-transaction.
+`expected_hash` is what the initiator believes both peers'
+data currently hashes to. `new_content` is the desired state
+after the transaction.
 
 ### Responses (Responder -> Initiator)
 
@@ -88,67 +106,61 @@ transaction.
 {
   "transaction_id": "UUID",
   "type": "error",
-  "code": "hash_mismatch|busy|invalid|internal",
+  "code": "hash_mismatch|invalid|internal",
   "message": "Human-readable description"
 }
 ```
 
 ## Responder Logic
 
+The responder's handler is called by the transport while the
+exclusive lock is held (auto-acquired for inbound sessions).
+
 ```
-if local transaction is staged (live PID):
-    -> "busy" error
+current_hash = SHA-256(storage.read_current())
+
+if current_hash == SHA-256(new_content):
+    -> "already_done"
+else if current_hash == expected_hash:
+    storage.write(new_content)
+    -> "committed"
 else:
-    current = SHA-256(normalize(local alias file))
-    if current == SHA-256(new_file_content):
-        -> "already_done"
-    else if current == expected_hash:
-        write new_file_content to alias file
-        run newaliases
-        -> "committed"
-    else:
-        -> "hash_mismatch" error
+    -> "hash_mismatch" error
 ```
 
-The `busy` check protects a local pending transaction whose
-expected_hash is based on the current file. Accepting an inbound
-change would invalidate it.
+No "busy" check is needed here. The transport's exclusive lock
+guarantees that the handler is never called while a local
+transaction is in progress.
 
-Note that the transport's session exclusion handles the
-connection-level case (peer already connected). This application-
-level `busy` covers the pre-connection window where a transaction
-is locally staged but no session exists yet.
-
-`hash_mismatch` means the files have diverged (manual edit, failed
-sync). Administrator must resolve manually.
+`hash_mismatch` means the peers' data has diverged unexpectedly
+(manual edit, failed previous sync). This requires intervention
+outside the protocol.
 
 ## Initiator Flow
 
 ### Normal Operation
 
-1. Check for pending recovery (stale staged/sent files); handle
-   first
-2. Read and normalize the alias file
-3. Compute `expected_hash` = SHA-256 of normalized content
-4. Apply the requested change in memory -> `new_file_content`
-5. Write `staged.PID_xxxxx` file
-6. Request a transport session (fails if transport is busy)
-7. Rename staged -> `sent.PID_xxxxx`
-8. Send request, receive response
+1. Acquire transport exclusive lock (fails if busy)
+2. Check for stale transaction files; handle recovery first
+3. Read current data via storage
+4. Prepare new content (application-specific, under the lock)
+5. Compute `expected_hash` = SHA-256 of current data
+6. Write staged transaction file
+7. Rename staged -> sent (before any network activity)
+8. Send request via transport, receive response
 9. On `committed` or `already_done`:
-   - Write `new_file_content` to alias file
-   - Run `newaliases`
+   - Write new content via storage
    - Delete sent file
-   - Send confirmation email
-10. On `hash_mismatch`: alert administrator, delete sent file
-11. On `busy`: delete staged/sent file, report "try again" to user
+10. On `hash_mismatch`: report to caller, delete sent file
+11. On other error: report to caller, delete sent file
+12. Release lock
 
 ### On Transport Error
 
 - **Before sent file exists** (steps 1-6): delete staged file,
-  report error to user suggesting retry
+  release lock, report error to caller
 - **After sent file exists** (steps 7-8): leave sent file for
-  daemon recovery (see below)
+  crash recovery, release lock, report error to caller
 
 ## Transaction State
 
@@ -156,18 +168,22 @@ sync). Administrator must resolve manually.
 |--------|--------------------|--------------------------------|
 | IDLE   | none               | No transaction in progress     |
 | STAGED | `staged.PID_xxxxx` | Prepared, not yet sent         |
-| SENT   | `sent.PID_xxxxx`   | Transmitted, awaiting response |
+| SENT   | `sent.PID_xxxxx`   | Sent or ready to send          |
 
-The PID identifies the owning process, used by the daemon to detect
-crashes.
+The staged file exists only briefly before being renamed to sent.
+The rename happens before any network activity, so a crash after
+sending always leaves a sent file (never a staged file with data
+in flight).
 
-### File Format
+The PID identifies the owning process, used to detect crashes.
+
+### Transaction File Format
 
 ```json
 {
   "created": "ISO-8601 timestamp",
   "expected_hash": "SHA-256 hex string",
-  "new_file_content": "complete new alias file content"
+  "new_content": "the new data"
 }
 ```
 
@@ -175,29 +191,25 @@ Same format for both staged and sent files.
 
 ## Collision Handling
 
-Before starting a new transaction, the initiator checks for existing
-staged or sent files:
+The transport's exclusive lock is the primary exclusion mechanism.
+All collision scenarios are handled at the transport level:
 
-- **Live PID**: reject new request ("try again later")
-- **Dead PID**: treat as crash recovery (see below)
+- Local transaction in progress, peer connects: lock is held,
+  transport rejects with "busy"
+- Inbound request being handled, local transaction attempted:
+  lock is held, acquire fails with "locally busy"
+- Both peers initiate simultaneously: both see the other as busy,
+  natural retry timing resolves
 
-The transport's session exclusion handles connection-level
-collisions. The staged/sent file check handles the pre-connection
-window where a transaction is locally in progress but no session
-exists yet.
-
-### Deadlock Scenario
-
-Both servers stage simultaneously. Both try to connect. Both see
-the other as busy (transport-level or application-level). Both
-users get "try again." Human retry timing provides natural
-randomization.
+The staged/sent files serve crash recovery only (see below),
+not mutual exclusion.
 
 ## Crash Recovery
 
 ### Principle
 
-The responder is idempotent. Recovery is: **resend the sent file**.
+The responder is idempotent. Recovery is: **resend the sent
+file**.
 
 ### Recovery Table
 
@@ -207,56 +219,15 @@ The responder is idempotent. Recovery is: **resend the sent file**.
 | Stale `sent`   | Resend to peer, commit or fail based on response |
 
 "Stale" means the PID in the filename does not correspond to a
-running process.
+running process. The transport's exclusive lock is in-memory and
+dies with the process, so it is always free on recovery.
 
-### Daemon Monitoring
-
-The daemon watches the transaction file directory:
-
-1. New sent file appears -> start a timer (~2x typical transaction)
-2. Sent file disappears within timer -> done
-3. Timer fires, PID alive -> process is wedged, kill it
-4. Timer fires, PID dead -> orphan
-5. Launch new client to retry from the sent file
-6. If peer unreachable, back off retries (max interval: 5 minutes)
-
-## Normalization
-
-Both peers must normalize identically for hash comparison. See
-`alias-file-format.md`. Summary:
-
-- Alias lines: RHS targets grouped by type, alphabetized within
-  groups, minimal whitespace
-- Metadata comments: preserved as-is
-- Other content: preserved verbatim
-
-Note: This matters in our use, but from a protocol perspective all we
-care about is that the data be hasable.
-
-## Conflict Detection (Pre-Transaction)
-
-Before accepting an `add`, query Postfix for configured alias
-sources (`postconf alias_maps`) and check each for the proposed
-alias. Reject with details if found. This is a read-only check.
-
-
-
-## Verbs
-
-Initial implementation: `add` only. The sync protocol transmits
-complete file content, not individual operations, so new verbs
-don't change the protocol.
-
-
-## Future: Batching
-
-CLI may stage multiple changes locally, then commit as one
-transaction. The sync protocol is unchanged -- it always sends
-the complete file.
-
+Recovery runs under the lock: acquire, resend, commit or fail,
+release.
 
 ## Implementation Note
 
-The Rust implementation should be generic, that is, it doesn't make
-any mention of e-mail or aliases, etc.
-
+The Rust implementation should be generic. The sync module makes
+no mention of what the data represents. Data-specific logic
+(parsing, normalization, post-write actions) belongs in the
+storage implementation provided by the application.
