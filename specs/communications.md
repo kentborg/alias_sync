@@ -2,20 +2,17 @@
 
 ## Purpose
 
-A thin request-response transport over mTLS, with an exclusive
-lock the application can hold wider than a single exchange.
+A thin request-response transport over mTLS between exactly two
+peers.
 
-A secure, point-to-point messaging protocol between exactly two
-servers. Application-agnostic: it delivers bytes without interpreting
-their content.
+A secure, point-to-point messaging protocol. Application-agnostic:
+it delivers bytes without interpreting their content.
 
 Provides:
 
 - **Mutual authentication** via TLS client certificates
 - **Encryption** via TLS 1.3
 - **Message framing** for arbitrary payloads
-- **Exclusive lock**: at most one exchange in progress at a time, with
-  application control over the exclusion window
 
 
 ## Peers
@@ -39,53 +36,15 @@ request-response exchange occurs:
 5. Connection closes
 
 
-## Exclusive Lock
+## Inbound Handling
 
-The transport provides an exclusive lock that the application can hold
-wider than a single session. This coordinates both local and remote
-exclusion: while the lock is held, no inbound sessions are accepted.
+When a peer connects:
 
-
-### Outbound (application-initiated)
-
-1. Application calls `acquire_exclusive()`, receiving a guard
-2. Application does local work (e.g., prepares data) while holding the
-   guard -- inbound connections are rejected during this time
-3. Application calls `guard.exchange(request)` to open a session, send
-   a request, and receive a response
-4. Application does more local work (e.g., commits results)
-5. Application releases the guard (lock released, inbound connections
-   accepted again)
-
-If `acquire_exclusive()` fails, the lock is already held (either by a
-local outbound operation or by an active inbound handler).  This is
-reported as "locally busy."
-
-
-### Inbound (peer-initiated)
-
-When the lock is free and a peer connects:
-
-1. Transport acquires the lock
-2. TLS handshake
-3. Transport receives the framed request
-4. Transport calls the application's handler with the request
-5. Handler returns a response
-6. Transport sends the framed response, closes connection
-7. Transport releases the lock
-
-When the lock is held and a peer connects:
-
-1. TLS handshake (to authenticate the peer)
-2. Transport sends a busy rejection frame
-3. Connection closes
-
-
-### Simultaneous Attempts
-
-If both peers attempt to acquire their locks and connect at the
-same time, both may see the other as busy. Both callers receive
-an error. Natural retry timing resolves this.
+1. TLS handshake
+2. Transport receives the framed request
+3. Transport calls the registered handler with the request
+4. Handler returns a response
+5. Transport sends the framed response, closes connection
 
 
 ## Wire Format
@@ -93,30 +52,17 @@ an error. Natural retry timing resolves this.
 ### Message Framing
 
 ```
-+------------------------------+
++-----------------------------+
 | Length (4 bytes, big-endian) |
-+------------------------------+
-| JSON payload (Length bytes)  |
-+------------------------------+
++-----------------------------+
+| Payload (Length bytes)       |
++-----------------------------+
 ```
 
-- Length is the byte count of the JSON payload (excludes the
-  4-byte length header)
-- Payload must be valid UTF-8 and valid JSON
+- Length is the byte count of the payload (excludes the 4-byte
+  length header)
 - Maximum payload: 1 MiB
-
-
-### Busy Rejection
-
-When the responder is busy, it sends a single framed message after the
-TLS handshake:
-
-```json
-{"status": "busy"}
-```
-
-Then closes the connection. This is distinguishable from "peer
-unreachable" (TCP failure) and "certificate rejected" (TLS failure).
+- The transport does not interpret payload contents
 
 
 ## Authentication
@@ -154,8 +100,6 @@ Certificate paths are fixed by convention, not configurable.
 |-----------------------|----------------------------------------|
 | Peer unreachable      | TCP connect timeout or refusal         |
 | Certificate mismatch  | TLS handshake failure                  |
-| Peer busy             | Received busy rejection frame          |
-| Locally busy          | `acquire_exclusive()` fails            |
 | Message too large     | Connection closed, error returned      |
 | Invalid framing       | Connection closed, error returned      |
 
@@ -165,14 +109,18 @@ Certificate paths are fixed by convention, not configurable.
 From the application's perspective, the transport exposes:
 
 ```
-acquire_exclusive() -> Result<Guard, TransportError>
-Guard.exchange(request) -> Result<response, TransportError>
-Guard.release()  // or implicit on drop
-
+exchange(request) -> Result<response, TransportError>
 listen(handler: fn(request) -> response)
 ```
 
-`TransportError` distinguishes: peer unreachable, peer busy, locally
-busy, TLS failure, timeout, protocol error.
+**Outbound**: `exchange()` opens a session, sends the request, and
+returns the response.
+
+**Inbound**: `listen()` registers a handler. The transport calls it
+for each authenticated peer connection, passing the request and
+sending back the handler's response.
+
+`TransportError` distinguishes: peer unreachable, TLS failure,
+timeout, protocol error.
 
 The application never deals with TCP, TLS, or framing directly.

@@ -20,26 +20,32 @@ to be sendable as a blob and fingerprintable as with a hash.
 
 This protocol requires a transport that provides:
 
-1. **Exclusive lock**: the application can hold a lock that prevents
-   both inbound and outbound sessions while held; inbound sessions
-   auto-acquire the lock for their duration
-2. **Request-response exchange**: send one message within the lock,
-   receive one reply
-3. **Peer authentication**: each side knows it is talking to the
+1. **Request-response exchange**: send one message, receive one reply
+2. **Peer authentication**: each side knows it is talking to the
    correct peer
-4. **Distinct error conditions**: peer unreachable vs. peer busy
-   vs. locally busy vs. other failures
-
-The exclusive lock must cover two sources of concurrent access:
-
-1. A locally initiated transaction (this peer as client) -- the
-   application holds the lock from before staging through commit
-2. A remotely initiated transaction (this peer as server) -- the
-   transport auto-acquires the lock for the handler's duration
+3. **Inbound handler**: accept connections from the peer and call a
+   registered handler with each request
+4. **Distinct error conditions**: peer unreachable vs. other failures
 
 The reference transport is described in `communications.md`, but any
 implementation meeting these requirements is suitable (including
 in-memory channels for testing).
+
+
+## Exclusive Lock
+
+The sync protocol maintains an exclusive lock to prevent concurrent
+access to the data. At most one transaction (inbound or outbound)
+is active at a time.
+
+- **Outbound**: the initiator holds the lock from before reading
+  current data through commit (or cleanup on failure)
+- **Inbound**: the responder acquires the lock before processing;
+  if the lock is held, it responds Busy without processing
+
+The lock is in-memory and dies with the process. On restart, it is
+always free (stale transaction files handle crash recovery
+separately).
 
 
 ## Storage Requirements
@@ -67,7 +73,7 @@ the same bytes) is the application's responsibility, handled within
 
 Simplified two-phase commit with an idempotent responder:
 
-1. Initiator acquires the transport's exclusive lock
+1. Initiator acquires the exclusive lock
 2. Initiator reads current data, prepares new content, obtains
    fingerprints
 3. Initiator sends expected fingerprint and new content to responder
@@ -100,6 +106,7 @@ One of:
 
 - **Committed**: change applied successfully
 - **AlreadyDone**: responder already has this content
+- **Busy**: responder is currently handling another transaction
 - **Mismatch**: responder's current data doesn't match
   expected_fingerprint (data has diverged; requires intervention
   outside the protocol)
@@ -112,10 +119,13 @@ encoding.
 
 ## Responder Logic
 
-The responder's handler is called by the transport while the
-exclusive lock is held (auto-acquired for inbound sessions).
+The responder's handler is called by the transport when a request
+arrives.
 
 ```
+if !try_acquire_lock():
+    -> Busy
+
 current_data = storage.read()
 current_fp = storage.fingerprint(current_data)
 new_fp = storage.fingerprint(new_content)
@@ -132,18 +142,16 @@ else if current_fp == expected_fingerprint:
     -> Committed
 else:
     -> Mismatch
-```
 
-No "busy" check is needed here. The transport's exclusive lock
-guarantees that the handler is never called while a local
-transaction is in progress.
+# Lock released when handler returns.
+```
 
 
 ## Initiator Flow
 
 ### Normal Operation
 
-1. Acquire transport exclusive lock (fails if busy)
+1. Acquire exclusive lock (fails if locally busy)
 2. Check for stale transaction files; handle recovery first
 3. Read current data via `storage.read()`
 4. Prepare new content (application-specific, under the lock)
@@ -154,9 +162,10 @@ transaction is in progress.
 9. On **Committed** or **AlreadyDone**:
    - Write new content via `storage.write()`
    - Remove transaction file
-10. On **Mismatch**: report to caller, remove transaction file
-11. On other error: report to caller, remove transaction file
-12. Release lock
+10. On **Busy**: remove transaction file, report to caller
+11. On **Mismatch**: report to caller, remove transaction file
+12. On other error: report to caller, remove transaction file
+13. Release lock
 
 
 ### On Error
@@ -201,11 +210,10 @@ additional metadata are implementation choices.
 
 ## Collision Handling
 
-The transport's exclusive lock is the primary exclusion mechanism.
-All collision scenarios are handled at the transport level:
+The exclusive lock is the primary exclusion mechanism:
 
-- Local transaction in progress, peer connects: lock is held,
-  transport rejects with "busy"
+- Local transaction in progress, peer sends request: lock is held,
+  responder replies Busy
 - Inbound request being handled, local transaction attempted:
   lock is held, acquire fails with "locally busy"
 - Both peers initiate simultaneously: both see the other as busy,
@@ -229,9 +237,9 @@ The responder is idempotent. Recovery is: **resend**.
 | Stale staged   | Delete (never reached peer, no consistency risk) |
 | Stale sent     | Resend to peer, commit or fail based on response |
 
-"Stale" means the owning process is no longer running. The transport's
-exclusive lock is in-memory and dies with the process, so it is always
-free on recovery.
+"Stale" means the owning process is no longer running. The exclusive
+lock is in-memory and dies with the process, so it is always free on
+recovery.
 
 Recovery runs under the lock: acquire, resend, commit or fail,
 release.
