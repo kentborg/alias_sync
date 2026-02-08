@@ -44,7 +44,8 @@ in-memory channels for testing).
 
 ## Storage Requirements
 
-The protocol provides three operations:
+The protocol requires a storage implementation providing three
+operations:
 
 - **read()**: return the current data in canonical form
 - **fingerprint(data)**: return a fingerprint of the data (an opaque
@@ -136,9 +137,6 @@ else:
 No "busy" check is needed here. The transport's exclusive lock
 guarantees that the handler is never called while a local
 transaction is in progress.
-
-TODO: Is there an easy way for us to `assert()` this as a double
-check?
 
 
 ## Initiator Flow
