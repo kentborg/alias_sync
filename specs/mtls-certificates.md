@@ -111,8 +111,9 @@ available. The certificate is not secret, but you should verify it
 arrived intact (the TLS handshake will fail if it didn't, so this
 is self-checking).
 
-Both servers must have all three files in place before the daemon
-can start.
+The daemon can start without `peer.crt` (see Startup Validation
+below). Certificate exchange can happen after the daemon is
+running on both servers.
 
 
 ## TLS Library
@@ -155,32 +156,114 @@ not a security enforcement.
 ## Certificate Rotation
 
 Rotation is rare with 10-year certificates but will eventually be
-needed. It is a manual procedure:
+needed. No daemon restart is required -- the daemon detects file
+changes and reloads automatically (see "Live Certificate
+Reloading" below).
 
-1. Generate a new certificate on the server being rotated.
-2. Copy the new `server.crt` to the peer as `peer.crt`.
-3. Restart the daemon on both servers.
+Procedure to rotate one server's certificate:
+
+1. Generate a new key and certificate on the server being
+   rotated. The typical sequence is `rm` the old files, then
+   `mv` the new files into place.
+2. Copy the new `server.crt` to the peer as `peer.crt` (again,
+   `rm` then `mv`).
+3. Both daemons detect the changes and reload. There will be a
+   brief interruption while the files are being replaced.
 
 Both servers must be updated before either can reconnect. There is
 no way to do a rolling update because the old peer doesn't trust
 the new certificate.
 
 If both certificates need rotation (e.g., approaching the 10-year
-mark on both), rotate them one at a time with restarts between, or
-rotate both and restart both simultaneously.
+mark on both), rotate them one at a time, or rotate both and
+update both peers in quick succession.
 
 
 ## Startup Validation
 
 On startup, the program validates:
 
-- All three files exist and are readable.
+- `server.key` exists, is readable, and parses as valid PEM.
+- `server.crt` exists, is readable, and parses as valid PEM.
 - `server.key` and `server.crt` form a matching key pair.
-- All files parse as valid PEM.
-- Expiration check (warning, not fatal).
+- Expiration check on `server.crt` (warning, not fatal).
 
-If any validation fails (except expiration), the program exits
-with an error message identifying the problem.
+If any of the above fails (except expiration), the program exits
+with an error message identifying the problem. These files are
+generated during package installation and their absence indicates
+a real problem.
+
+`peer.crt` is handled differently:
+
+- If present: loaded, validated as PEM, expiration-checked
+  (warning, not fatal), and used for normal operation.
+- If absent: the daemon logs a warning ("Peer certificate not
+  found at /etc/alias_sync/peer.crt -- waiting") and starts in
+  degraded mode.
+
+This allows the package to be installed and the daemon started on
+both servers before certificates are exchanged. The expected flow
+is: install on both servers, then copy each server's `server.crt`
+to the other as `peer.crt`. Both daemons detect the file and
+begin sync operations automatically.
+
+While in degraded mode (no peer.crt), the daemon cannot connect
+to or authenticate the peer. Sync operations are deferred. Alias
+creation requests (via pipe or CLI) that require sync will fail
+with a temporary error (EX_TEMPFAIL), telling Postfix to retry
+later.
+
+
+## Live Certificate Reloading
+
+The daemon monitors all three certificate files for changes while
+running. This serves two purposes: detecting the initial
+appearance of `peer.crt` after installation, and detecting
+certificate replacements during rotation.
+
+The daemon periodically `stat()`s the three certificate files
+and compares modification times against the last known values.
+The poll interval depends on the daemon's current state:
+
+| Constant                      | Value      | Description                          |
+|-------------------------------|------------|--------------------------------------|
+| `cert_poll_interval_degraded` | 5 seconds  | Poll interval when degraded          |
+| `cert_poll_interval_healthy`  | 30 seconds | Poll interval when fully operational |
+
+The faster degraded interval reflects that an administrator is
+actively working on the problem (initial install, or
+mid-rotation) and wants fast recovery. The healthy interval is
+frugal -- three `stat()` calls every 30 seconds is negligible.
+
+When any file's mtime has changed, or a file has appeared or
+disappeared, the daemon attempts to reload:
+
+1. Read all three files.
+2. Validate: PEM parsing, key-cert pair match, expiration
+   warnings.
+3. If all three are present and valid: rebuild the TLS
+   configuration and swap it in (via `Arc`). Log the reload at
+   info level. Switch to healthy poll interval.
+4. If `peer.crt` is missing but `server.key` and `server.crt`
+   are valid: enter (or remain in) degraded mode. Log a warning.
+   Switch to degraded poll interval.
+5. If `server.key` or `server.crt` is missing or invalid (e.g.,
+   key and cert don't match because only one has been replaced
+   so far): log an error and keep the previous TLS configuration.
+   Do not break a working configuration because of an in-progress
+   replacement. Switch to degraded poll interval.
+
+The key principle is: **never downgrade from a working TLS
+configuration to a broken one**. If files are mid-replacement
+(one file removed, new one not yet in place), the daemon
+continues with the old configuration until the new set is
+complete and consistent.
+
+The typical file replacement sequence is `rm` followed by `mv`.
+Between the `rm` and the `mv` the file is absent. The 5-second
+degraded interval means recovery is fast once the new file is in
+place. If the daemon catches the intermediate state (file
+absent), rule 5 above keeps the existing TLS configuration safe.
 
 
 ## Updates to Other Specs

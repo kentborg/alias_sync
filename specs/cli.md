@@ -9,6 +9,7 @@ The program is a single binary with a subcommand-based CLI using
   e-mails
 - `new-alias` -- manual alias creation from the command line
 - `daemon` -- run as the listening server for inbound sync requests
+- `setup` -- initialize directories, certificates, and config
 
 All subcommands share a global `--base-path` option (see
 runtime-config.md for path resolution details).
@@ -144,7 +145,60 @@ Behavior:
 3. Start listening for inbound sync connections
 4. Monitor transaction files for crash recovery (see
    application.md)
-5. Run until terminated by signal
+5. Monitor certificate files for live reloading (see
+   mtls-certificates.md "Live Certificate Reloading")
+6. Run until terminated by signal
+
+
+### setup
+
+Initialize the directory tree, certificates, configuration, and
+alias file. Used by the `.deb` postinst and by developers setting
+up debug environments. See deb-packaging.md for full context.
+
+```
+alias_sync setup [--listen-port <PORT>] [--peer-address <ADDR>]
+```
+
+Arguments (both optional):
+
+- `--listen-port`: TCP port for the sync server. Defaults to
+  8001 if provided on the command line. If omitted and stdin is
+  a terminal, the user is prompted (with 8001 as default).
+- `--peer-address`: host:port of the other server. If omitted
+  and stdin is a terminal, the user is prompted (required, no
+  default).
+
+If arguments are omitted and stdin is not a terminal (e.g.,
+called from a non-interactive script), the subcommand exits with
+an error.
+
+Behavior (all paths resolved via `--base-path`):
+
+1. Create CONFIG_DIR (`/etc/alias_sync/`) if it doesn't exist.
+2. Create VAR_LIB_DIR (`/var/lib/alias_sync/`) if it doesn't
+   exist.
+3. Write `config.toml` if it doesn't exist, using the provided
+   or prompted values.
+4. Generate `server.key` and `server.crt` if they don't exist
+   (EC P-256, self-signed, 10-year lifetime, CN derived from
+   hostname). See mtls-certificates.md.
+5. Create empty `auto_aliases` file if it doesn't exist.
+6. Run `postalias` on the alias file if `postalias` is on PATH.
+   Skip gracefully if not available (common in debug
+   environments without Postfix).
+
+Each step is idempotent: if the file or directory already exists,
+it is left in place. This makes `setup` safe to run repeatedly.
+
+The subcommand does NOT create Unix users, fix file ownership,
+configure Postfix, or manage systemd. Those are system-level
+operations handled by the postinst shell script in production.
+In debug environments they are unnecessary.
+
+Files are created with ownership of the calling user. In
+production, the postinst runs as root and fixes ownership to the
+service user afterward. In debug, the developer owns everything.
 
 
 ## Exit Codes
@@ -204,6 +258,14 @@ debug build safety, and validation.
 
 The master.cf example in email-authentication.md should be updated
 to include the `pipe` subcommand in the argv line.
+
+
+### setup exit codes
+
+- `0` -- Setup complete (or already set up, all idempotent).
+- `1` -- Failure (cannot create directory, cannot generate
+  certificate, missing required argument in non-interactive
+  mode, etc.). Details printed to stderr.
 
 
 ## Future Subcommands

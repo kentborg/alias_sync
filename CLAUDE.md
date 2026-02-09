@@ -114,3 +114,25 @@ rust-project/
 - Never commit new code without first running `cargo fmt`.
 - Always stop before staging files so the human can review changes.
 - Commit `cargo fmt` changes of existing code in their own separate commit.
+
+
+## Silly User Goal
+
+This program needs to be absolutely correct because I have lofty
+goals. I think this form of development is powerful and I want to
+demonstrate that with what might be considered stunt.
+
+I want this program to be complete and to work correctly the
+first time I run it.
+
+Which means it also needs to install correctly the first time I
+install it. (And installation is in some way harder than normal
+code.)
+
+This will be two phase: I'll install and run in debug mode on my
+development machine. I want that to work.
+
+Once I am pleased that it worked first time, I then want to cross
+compile to arm64 and have that install and run correctly on my two
+Raspberry Pi 4 e-mail servers, physically located 3,000 miles away
+from each other.
