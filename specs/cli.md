@@ -151,6 +151,11 @@ Postfix interprets exit codes from `sysexits.h` to decide whether
 to bounce (permanent failure) or defer (temporary failure, will
 retry).
 
+Silent drop (not an error from Postfix's perspective):
+
+- `0` -- Unauthenticated message (empty SASL user). Silently
+  dropped to prevent backscatter spam. See email-authentication.md.
+
 Permanent failures (Postfix bounces the message):
 
 - `65` (`EX_DATAERR`) -- Bad e-mail format, alias already exists,
@@ -159,8 +164,7 @@ Permanent failures (Postfix bounces the message):
   peers (mismatch). The request itself is valid but the service
   cannot process it until an administrator resolves the
   divergence.
-- `77` (`EX_NOPERM`) -- Not authenticated, user not authorized,
-  or sender/recipient mismatch.
+- `77` (`EX_NOPERM`) -- User not authorized.
 
 Temporary failures (Postfix defers and retries later):
 

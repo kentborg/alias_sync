@@ -100,15 +100,15 @@ sudo chown alias_sync:alias_sync /etc/alias_sync
 sudo chmod 750 /etc/alias_sync
 
 sudo chown alias_sync:alias_sync /var/lib/alias_sync
-sudo chmod 750 /var/lib/alias_sync
+sudo chmod 755 /var/lib/alias_sync
 
 sudo chown alias_sync:alias_sync /var/run/alias_sync
 sudo chmod 755 /var/run/alias_sync
 ```
 
 `/etc/alias_sync` is 750 because it will contain the private key.
-
-TODO: Why is `/var/lib/alias_sync` 750?
+`/var/lib/alias_sync` is 755; its contents (alias file, transaction
+files) are not sensitive.
 
 
 ## 4. Generate and Exchange mTLS Certificates

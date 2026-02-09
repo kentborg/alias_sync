@@ -76,8 +76,7 @@ Notes:
 - `user=alias_sync` -- the Unix user the program runs as (TBD, see
   project-overview.md on special user).
 - `flags=F` -- prepend a "From " line (standard for pipe delivery).
-- `${sender}` -- the envelope sender, useful for logging and for
-  verifying the sender matches the authenticated user.
+- `${sender}` -- the envelope sender, useful for logging.
 - `${recipient}` -- the envelope recipient (the special alias
   address).
 
@@ -87,36 +86,28 @@ Notes:
 When invoked, alias_sync checks the following before processing:
 
 1. **Authentication present**: `--sasl-user` must be non-empty. If
-   empty, reject immediately -- the message was not submitted by an
-   authenticated user.
-   
-   TODO: What about backscatter spam? If we bounce a message to port
-   25 we could be originating spam from a forged sender. Is there a
-   way to reject these e-mail during the connection? So there can
-   still be a bounce, but making the legit originating sesrver
-   generate the bounce to its own legit user.
+   empty, the message was not submitted by an authenticated user.
+   Silently drop it: exit 0 so Postfix considers it delivered. This
+   prevents backscatter -- if we exited with a failure code, Postfix
+   would bounce to the envelope sender, which could be forged on
+   mail arriving via port 25.
 
 2. **User is authorized**: The SASL username must be in the list of
    users permitted to create aliases. Initially this could be a simple
    list in the config file.
 
-3. **Sender consistency**: The envelope sender (`--sender`) should
-   correspond to the authenticated user. This prevents an
-   authenticated user from impersonating another user. (Postfix can
-   also enforce this via `reject_sender_login_mismatch`, but
-   defense-in-depth is good.)
-
-   TODO: We can't use `reject_sender_login_mismatch` because users
-   need to be able to send e-mail "from" one of these aliases. Please
-   update the above accordingly.
-
-4. **Alias recipient matches user**: The new alias being created
+3. **Alias recipient matches user**: The new alias being created
    should deliver to the authenticated user, not to someone else. A
    user should only be able to create aliases for themselves.
 
-If any check fails, the program exits with a non-zero status. Postfix
-will then generate a bounce or defer the message depending on the exit
-code.
+Note: We do not check sender consistency (whether `--sender`
+matches `--sasl-user`). Users routinely send e-mail "from" their
+aliases, so the envelope sender won't match the SASL username.
+SASL authentication alone is sufficient to establish identity.
+
+If an authenticated check fails, the program exits with a non-zero
+status. Postfix will then generate a bounce or defer the message
+depending on the exit code. See cli.md for the specific exit codes.
 
 
 ## Interaction with Dual-Server Architecture
