@@ -111,5 +111,6 @@ rust-project/
 
 ## Git Workflow
 
+- Never commit new code without first running `cargo fmt`.
 - Always stop before staging files so the human can review changes.
-- Commit `cargo fmt` changes in their own separate commit.
+- Commit `cargo fmt` changes of existing code in their own separate commit.
