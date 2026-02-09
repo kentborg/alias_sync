@@ -6,7 +6,7 @@ The program is a single binary with a subcommand-based CLI using
 `clap`. The mode of operation is determined by the subcommand:
 
 - `pipe` -- invoked by Postfix to handle incoming alias-creation
-  emails
+  e-mails
 - `new-alias` -- manual alias creation from the command line
 - `daemon` -- run as the listening server for inbound sync requests
 
@@ -37,7 +37,7 @@ use.
 alias_sync pipe --sasl-user <USER> --sender <ADDR> --recipient <ADDR>
 ```
 
-The email message is read from stdin.
+The e-mail message is read from stdin.
 
 Arguments (all required):
 
@@ -50,10 +50,10 @@ Arguments (all required):
 Behavior:
 
 1. Validate authentication (see email-authentication.md)
-2. Parse email from stdin (see email-format.md)
+2. Parse e-mail from stdin (see email-format.md)
 3. Check for alias conflicts (see application.md)
 4. Run sync protocol to commit on both peers
-5. On success: send confirmation email
+5. On success: send confirmation e-mail
 6. On failure: exit with appropriate code (see Exit Codes below)
 
 Postfix master.cf configuration:
@@ -153,7 +153,7 @@ retry).
 
 Permanent failures (Postfix bounces the message):
 
-- `65` (`EX_DATAERR`) -- Bad email format, alias already exists,
+- `65` (`EX_DATAERR`) -- Bad e-mail format, alias already exists,
   or other problem with the request itself.
 - `69` (`EX_UNAVAILABLE`) -- Alias files have diverged between
   peers (mismatch). The request itself is valid but the service

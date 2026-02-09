@@ -1,3 +1,20 @@
+TODO: Possibly package this program as a `.deb`, have scripts that
+install and uninstall. (How testable are `.debs`?) If we do this the
+rest of the "TODO"s in this file become obsolete. If we do a `.deb`,
+might the installation create the certificates, and tell the admin to
+copy the public certificates between the two machines? If there is
+further configuration needed trigger that with a `dpkg-reconfigure`?
+
+
+TODO: These instructions assume the binary is built on each e-mail
+server. More likely it is built on a third machine, `scp`ed by a
+normal user to each machine, and then configured on each machine. And
+the configuration from a `sudo bash` session so `sudo` doesn't need to
+be repeated constantly. Please update to reflect this. Distinguish
+commands performed by root vs a non-root user by including a prompt in
+the string. For example `root@server-a:/etc# ` vs `user@server-a:~$ `.
+
+
 # Installation
 
 ## Overview
@@ -8,6 +25,15 @@ servers are configured identically except for the config file
 (which are unique to each server).
 
 Perform all steps on both servers unless noted otherwise.
+
+
+## On the Binary Name
+
+The name of the binary comes from the Cargo.toml file and is subject
+to that value changing. In this file we assume the name is
+`alias_sync` to make it readable. This will need to be changed if the
+name changes, or in any automated implementation of this procedure
+refer probably code that name once.
 
 
 ## Prerequisites
@@ -42,6 +68,13 @@ sudo groupadd alias_sync
 sudo useradd -r -s /usr/sbin/nologin -g alias_sync alias_sync
 ```
 
+TODO: Double check the man pages for `groupadd`, `useradd`, and
+`usermod` to be certain these commands are correct. Claude can get
+these wrong from memory, my user once lost the ability to run `sudo`
+because Claude gave me a command that inadvertently removed me from
+the `sudo` group. If that happened on a remote server that would be
+*very* bad.
+
 Add any human users who should be able to run CLI commands
 (e.g., `new-alias`) to the group:
 
@@ -75,6 +108,8 @@ sudo chmod 755 /var/run/alias_sync
 
 `/etc/alias_sync` is 750 because it will contain the private key.
 
+TODO: Why is `/var/lib/alias_sync` 750?
+
 
 ## 4. Generate and Exchange mTLS Certificates
 
@@ -94,6 +129,10 @@ sudo chmod 644 server.crt
 ```
 
 On server B, same with `-subj "/CN=alias-sync-server-b"`.
+
+TODO: Is `alias-sync-server-a` (and`-b`) a final value or an example
+to be changed to a final value? If so, make that clear, and say what
+format that name takes.
 
 Exchange public certificates:
 
@@ -183,6 +222,8 @@ alias_handler  unix  -  n  n  -  -  pipe
     --sender ${sender}
     --recipient ${recipient}
 ```
+TODO: Double check the above against postfix documentation.
+
 
 See `email-authentication.md` for the meaning of each macro.
 
@@ -204,6 +245,11 @@ In `/etc/postfix/transport`, add a line for each domain served:
 makeaddress@one-domain.com    alias_handler:
 makeaddress@other-domain.org  alias_handler:
 ```
+
+TODO: Is there a way to do this without exhaustively listing domains?
+If not, how to make sure any newly added or removed domains are
+reflected?
+
 
 Build the transport map and reload Postfix:
 
@@ -256,11 +302,13 @@ sudo systemctl status alias_sync
 The daemon logs a startup message and any certificate warnings
 to syslog (mail facility). Check `/var/log/mail.log`.
 
+
 ### Test peer connectivity
 
 TODO: A `status` or `ping` subcommand would be useful here.
 For now, check the daemon logs on both servers after both are
 started.
+
 
 ### Test alias creation via CLI
 
@@ -277,20 +325,21 @@ grep test-install /var/lib/alias_sync/auto_aliases
 Then clean it up by manually editing the file on both servers
 (no delete command yet).
 
-### Test alias creation via email
 
-Send a test email:
+### Test alias creation via e-mail
+
+Send a test e-mail:
 
 ```
 To: makeaddress@one-domain.com
 From: kent@one-domain.com
 Subject: test-email-install
 
-Test email installation alias
+Test e-mail installation alias
 ```
 
 Check that the alias appears on both servers and that a
-confirmation email arrives.
+confirmation e-mail arrives.
 
 
 ## Firewall
@@ -298,6 +347,8 @@ confirmation email arrives.
 Both servers need to accept inbound TCP connections on the
 configured listen port (e.g., 8001) from the other server. If
 a firewall is in place, add a rule for this.
+
+TODO: This needs to be moved to earlier in this file.
 
 
 ## Uninstallation
@@ -312,3 +363,5 @@ a firewall is in place, add a rule for this.
    `/etc/alias_sync/`, `/var/lib/alias_sync/`,
    `/etc/systemd/system/alias_sync.service`
 7. `sudo userdel alias_sync && sudo groupdel alias_sync`
+
+TODO: Double check that this really undo all of the installation steps.

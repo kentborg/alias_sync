@@ -1,8 +1,8 @@
-# Email Format for Alias Creation
+# E-mail Format for Alias Creation
 
 ## Overview
 
-Aliases are created by sending a simple email to a special address.
+Aliases are created by sending a simple e-mail to a special address.
 The format is intentionally minimal so it can be composed on a phone
 in seconds.
 
@@ -55,13 +55,14 @@ extra target lines is accidentally sent to `makeaddress`.
 ## Confirmation
 
 On success (both servers committed), the originating server sends a
-confirmation email:
+confirmation e-mail:
 
 - **To**: The new alias on the domain that received the request (e.g.,
   If `kent@one-domain.com` sent the mail then
   `kent-carrental@one-domain.com` gets the confirmation). This tests
   that the alias works end-to-end.
-- **From**: TBD (postmaster or the user).
+- **From**: `postmaster`.
+- **Subject**: "New E-mail Alias Created"
 - **Content**: Brief confirmation that the alias was created, with
   the description. The user gets a concrete address to copy and paste.
 
@@ -79,13 +80,16 @@ On failure, an error reply is sent:
 
 - **To**: The sender's address (the authenticated user).
 - **From**: `postmaster`.
+- **Subject**: "Error Creating E-mail Alias"
 - **Content**: What went wrong (alias already exists, other server
-  unreachable, etc.), and how to use the facility correctly.
+  unreachable, etc.), and how to use the facility correctly, and copy
+  of the original e-mail that prompted the error (truncated if
+  necessary).
 
 
 ## Sending Mechanism
 
-The program sends outbound email (confirmations and error replies)
+The program sends outbound e-mail (confirmations and error replies)
 by piping a composed message to `/usr/sbin/sendmail -t`, which
 Postfix provides. The `-t` flag tells sendmail to extract
 recipients from the message headers. This avoids opening an SMTP
@@ -95,7 +99,7 @@ Note: For the `pipe` subcommand, there is an alternative for
 errors. Postfix generates its own bounce when the pipe exits with
 a permanent failure code, and includes the program's stderr in
 the diagnostic. This may be sufficient for simple error cases,
-avoiding the need to compose and send a separate error email.
+avoiding the need to compose and send a separate error e-mail.
 When richer error content is needed (e.g., usage instructions),
 the program sends its own reply via sendmail and exits 0 so
 Postfix does not also bounce.

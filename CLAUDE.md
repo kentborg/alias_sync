@@ -5,10 +5,10 @@ working with code in this repository.
 
 ## Project Overview
 
-This is a Rust project for managing email aliases across two
+This is a Rust project for managing e-mail aliases across two
 geographically separated mail servers running Postfix and
 Dovecot. Users can create new aliases on-the-fly by sending specially
-formatted emails.
+formatted e-mails.
 
 ### Key Constraints
 
@@ -16,11 +16,7 @@ formatted emails.
   communicating for alias creation to succeed
 - **No Dovecot lock-in**: Avoid Dovecot-specific features; IMAP server
   may change later
-- **Security through obscurity (temporary)**: Initial implementation
-  uses non-public email format; will be replaced with proper security
-  (SSL/public keys)
-- **Do not push to public repos** until secure mechanism replaces
-  email-based alias creation
+- **Do not push to public repos** the human will do that.
 
 ### Postfix Integration
 

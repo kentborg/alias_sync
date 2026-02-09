@@ -61,8 +61,13 @@ When a peer connects:
 
 - Length is the byte count of the payload (excludes the 4-byte
   length header)
-- Maximum payload: 1 MiB
+- Maximum payload: 1 MiB. 
 - The transport does not interpret payload contents
+
+Note: There is nothing special about this specific maximum payload
+value and it could be changed. It is merely a round number that seemed
+plenty big while small enough that there should be no trouble
+allocating, transmitting, receiving, and processing it.
 
 
 ## Authentication
@@ -82,6 +87,9 @@ When a peer connects:
 | `connect_timeout`   | 30 seconds | TCP connection establishment           |
 | `handshake_timeout` | 15 seconds | TLS handshake completion               |
 | `request_timeout`   | 60 seconds | Full session: connect through response |
+
+Note: There is nothing special about these timeout values and they
+could be changed. There were merely sensible seeming values.
 
 
 ## Configuration
@@ -105,6 +113,8 @@ Certificate paths are fixed by convention, not configurable.
 
 
 ## Application Interface
+
+TODO: This section is too terse, please give more explanation.
 
 From the application's perspective, the transport exposes:
 

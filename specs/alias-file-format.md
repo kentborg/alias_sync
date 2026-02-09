@@ -17,7 +17,7 @@ The file begins with an explanatory header:
 ```
 # Auto-generated aliases managed by <put PKG_NAME value here>
 #
-# New entries are added by sending specially formatted email to [TBD].
+# New entries are added by sending specially formatted e-mail to [TBD].
 # Each entry has a metadata comment (date and description) followed by
 # the alias line. Format is particular - edit by hand only with care.
 #
@@ -111,7 +111,7 @@ output for hash comparison.
 
 - **RHS ordering**: Group targets by type in this order (per
   aliases(5) man page), alphabetized within each group:
-  1. Addresses (local usernames or email addresses)
+  1. Addresses (local usernames or e-mail addresses)
   2. Files (paths starting with `/`)
   3. Commands (starting with `|`)
   4. Includes (starting with `:include:`)

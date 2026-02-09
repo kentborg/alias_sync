@@ -37,11 +37,14 @@ peer_address = "other.example.com:8001"
   (CN, fingerprint, etc.) may be added once the mTLS design is
   finalized. TBD.
 
+TODO: Reconcile this with "mTLS Certificates" section.
+
 
 ## Fixed Paths (Constants)
 
 These are not configurable. They live at fixed locations under
 `CONFIG_DIR` or `VAR_LIB_DIR`, relocated by `--base-path`.
+
 
 ### mTLS Certificates
 
@@ -56,15 +59,18 @@ These files must be provisioned by the administrator. The program
 does not generate them. Each server trusts its peer's exact
 certificate (direct pinning, no CA).
 
+
 ### Alias File
 
 At `ALIAS_FILE_PATH` (`/var/lib/alias_sync/auto_aliases`). See
 `alias-file-format.md`.
 
+
 ### Transaction Files
 
 Staged and sent files live under `VAR_LIB_DIR`
 (`/var/lib/alias_sync/`). See `sync-protocol.md`.
+
 
 ### PID Files
 
@@ -78,6 +84,7 @@ These are hardcoded in the constants module. They could become
 configurable later if needed, but start as constants to keep things
 simple.
 
+
 ### Timeouts
 
 | Constant           | Default    | Description                          |
@@ -85,12 +92,14 @@ simple.
 | `connect_timeout`  | 30 seconds | TCP connection timeout to peer       |
 | `request_timeout`  | 60 seconds | Full sync transaction timeout        |
 
+
 ### Retry and Backoff
 
 | Constant               | Default   | Description                                    |
 |------------------------|-----------|------------------------------------------------|
 | initial retry interval | TBD       | First retry delay for stale sent files         |
 | max retry interval     | 5 minutes | Maximum backoff interval (decays toward this)  |
+
 
 ### Admin Notification
 
@@ -104,9 +113,12 @@ simple.
 These are not configured anywhere. They come from the context of each
 invocation.
 
+TODO: Do we have any examples of these?
+
+
 ### Postfix Pipe Arguments
 
-When invoked by Postfix to handle an alias-creation email, the
+When invoked by Postfix to handle an alias-creation e-mail, the
 program receives these as command-line arguments (expanded from
 Postfix pipe macros):
 
@@ -117,21 +129,28 @@ Postfix pipe macros):
 
 See `email-authentication.md` for the trust model.
 
-### Confirmation Email Domain
+
+### Confirmation E-mail Domain
 
 Extracted from `--recipient` at runtime. If the request arrived at
 `makeaddress@one-domain.com`, the confirmation goes to
 `new-alias@one-domain.com`. Not a config item.
 
-### Confirmation Email Sender
 
-TBD. Likely `postmaster` or derived from the domain. Not a config
-item.
+### Confirmation E-mail Sender
+
+This is `postmaster@<confirmation e-mail domain>`. For example if the
+confirmation e-mail domain were `one-domain.com`, it would be
+`postmaster@one-domain.com`.
 
 
 ## OS-Level Configuration
 
 ### Authorization (Who Can Create Aliases)
+
+TODO: Do we need this? Why not let any e-mail user create an e-mail
+alias? The will need to be capable of sending a sasl e-mail to even
+get this far, don't they?
 
 Controlled by Unix group membership. If the SASL-authenticated user
 is a member of the appropriate group, the request is authorized.
@@ -144,6 +163,7 @@ NOTE: This may need to change. If group membership proves
 insufficient (e.g., if finer-grained control is needed, or if the
 SASL username namespace diverges from Unix usernames), an authorized
 users list in the config file may be required.
+
 
 ### Postfix Tools
 

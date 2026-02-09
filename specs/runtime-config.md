@@ -7,6 +7,8 @@ allows all standard paths to be relocated under an alternate
 root. This enables local development/testing of the dual-server
 architecture without modifying production path constants.
 
+For details of what goes into the configuration and what it means, see
+`configuration.md`.
 
 ## 1. Constants Module Changes (`src/modules/constants.rs`)
 

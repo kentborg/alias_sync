@@ -1,3 +1,3 @@
-//! Alias-sync library for managing email aliases across servers.
+//! Alias-sync library for managing e-mail aliases across servers.
 
 pub mod modules;

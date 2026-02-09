@@ -2,7 +2,7 @@
 name = "alias_sync"
 version = "0.1.0"
 edition = "2024"
-description = "Make creating email aliases across dual mail servers easier."
+description = "Make creating e-mail aliases across dual mail servers easier."
 
 [dependencies]
 # Async runtime

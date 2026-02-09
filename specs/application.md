@@ -3,7 +3,7 @@
 ## Purpose
 
 How the generic sync and communications protocols are used to
-synchronize email aliases between two symmetric Postfix mail servers.
+synchronize e-mail aliases between two symmetric Postfix mail servers.
 
 This document covers the application-specific logic that sits
 above the two generic layers. It is not a protocol spec; it is
@@ -16,7 +16,7 @@ guidance for implementation.
 +--------------------------------------------------+
 |  Application Layer (this document)               |
 |  Alias parsing, normalization, conflict checks,  |
-|  postalias, confirmation email, entry points     |
+|  postalias, confirmation e-mail, entry points    |
 +--------------------------------------------------+
 |  Sync Protocol (sync.md)                         |
 |  Exclusive lock, fingerprint verification,       |
@@ -45,21 +45,21 @@ sends complete file content):
 
 ## Entry Points
 
-### Email-triggered
+### E-mail-triggered
 
-1. User sends a specially formatted email to the alias-creation
+1. User sends a specially formatted e-mail to the alias-creation
    address
 2. Postfix routes it to a pipe transport
-3. Our program is invoked with the email on stdin and the
+3. Our program is invoked with the e-mail on stdin and the
    recipient address as a command-line argument
 4. Program authenticates the sender (SASL, via Postfix-provided
    environment)
-5. Program parses the email to extract: alias name, source domain,
+5. Program parses the e-mail to extract: alias name, source domain,
    destination, description
 6. Program checks for conflicts (see below)
 7. Program calls the sync protocol with a prepare callback that
    adds the alias to the current file
-8. On success: send confirmation email to the new alias at the source
+8. On success: send confirmation e-mail to the new alias at the source
    domain
 9. On failure: report error (stderr back to Postfix, which
    generates a bounce or notification)
@@ -244,7 +244,7 @@ reported by `postalias`? Of not, how do we detect that?
 
 After a successful sync (both peers have the new content):
 
-- **Confirmation email**: sent to the new alias address, "at" the
+- **Confirmation e-mail**: sent to the new alias address, "at" the
   originating server's domain. Confirms the alias is working.
 - **postalias**: already handled by `storage.write()` on both
   peers.
@@ -260,7 +260,7 @@ automatically:
 - Persistent sync failures (peer unreachable for extended period)
 - `postalias` failure
 
-For email-triggered requests, notification is via email to the
+For e-mail-triggered requests, notification is via e-mail to the
 administrator. For CLI usage, errors go directly to the terminal.
 
 

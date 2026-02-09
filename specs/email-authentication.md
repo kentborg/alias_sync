@@ -1,8 +1,8 @@
-# Email Authentication for Alias Creation
+# E-mail Authentication for Alias Creation
 
 ## Problem
 
-Users create aliases by sending specially formatted emails to a
+Users create aliases by sending specially formatted e-mails to a
 special address. We need to ensure that only authenticated local users
 can trigger alias creation, and that external attackers cannot forge
 requests.
@@ -25,7 +25,7 @@ The key macros:
   "LOGIN"). Empty string if unauthenticated.
 
 These values come from Postfix's internal queue metadata, not from
-message headers. They cannot be forged by manipulating the email
+message headers. They cannot be forged by manipulating the e-mail
 content or headers. An external attacker connecting to port 25 without
 authenticating will always produce empty strings.
 
@@ -89,6 +89,12 @@ When invoked, alias_sync checks the following before processing:
 1. **Authentication present**: `--sasl-user` must be non-empty. If
    empty, reject immediately -- the message was not submitted by an
    authenticated user.
+   
+   TODO: What about backscatter spam? If we bounce a message to port
+   25 we could be originating spam from a forged sender. Is there a
+   way to reject these e-mail during the connection? So there can
+   still be a bounce, but making the legit originating sesrver
+   generate the bounce to its own legit user.
 
 2. **User is authorized**: The SASL username must be in the list of
    users permitted to create aliases. Initially this could be a simple
@@ -99,6 +105,10 @@ When invoked, alias_sync checks the following before processing:
    authenticated user from impersonating another user. (Postfix can
    also enforce this via `reject_sender_login_mismatch`, but
    defense-in-depth is good.)
+
+   TODO: We can't use `reject_sender_login_mismatch` because users
+   need to be able to send e-mail "from" one of these aliases. Please
+   update the above accordingly.
 
 4. **Alias recipient matches user**: The new alias being created
    should deliver to the authenticated user, not to someone else. A
@@ -111,29 +121,32 @@ code.
 
 ## Interaction with Dual-Server Architecture
 
-The email can arrive at either server. The authentication check
-happens on whichever server receives the email -- both servers run
+The e-mail can arrive at either server. The authentication check
+happens on whichever server receives the e-mail -- both servers run
 Postfix with SASL authentication on their submission ports. Once
 authenticated and validated, the alias creation proceeds via the
 normal sync protocol (see sync-protocol.md).
 
-Both servers must have the same authorized user list in their
-configuration.
+Both servers must have the same e-mail users.
 
 
 ## What This Replaces
 
 This replaces the "security through obscurity" approach described in
-project-overview.md, where the email format was kept non-public as the
+project-overview.md, where the e-mail format was kept non-public as the
 primary defense. With SASL authentication:
 
-- The email format can be public knowledge without security risk.
+- The e-mail format can be public knowledge without security risk.
 - Only authenticated users on the mail system can trigger alias
   creation.
 - Each request is tied to a specific authenticated identity.
 
 The mTLS requirement for server-to-server communication (see
 sync-protocol.md) is a separate security layer and is unchanged.
+
+TODO: Update this and the project-overview.md. I think it is still
+worth mentioning that this is not "security through
+obscurity". (True?)
 
 
 ## Limitations
@@ -143,11 +156,16 @@ sync-protocol.md) is a separate security layer and is unchanged.
 - SASL usernames and alias recipients are both Linux usernames on
   the server, so the authorization check is a straightforward string
   comparison. If the SASL setup ever changed to use a different
-  namespace (e.g., email addresses), a mapping would be needed.
+  namespace (e.g., e-mail addresses), a mapping would be needed.
 - This only authenticates the submission. It does not encrypt or sign
-  the email content. Content integrity is not a concern here because
+  the e-mail content. Content integrity is not a concern here because
   the program is invoked directly by the local Postfix instance with
   the message as delivered.
+
+TODO: Does this interact with the fact that this server does not have
+isolated domains? That is, there are multiple domains but only one set
+of users, each of which will receive mail no matter which domain it
+was sent to.
 
 
 ## Alternative Considered: Received Header Inspection
