@@ -13,7 +13,6 @@ struct Cli {
     /// Base path for all file and directory locations (default: /)
     #[arg(short = 'b', long, default_value = "/")]
     base_path: PathBuf,
-
 }
 
 fn main() -> Result<()> {
@@ -41,7 +40,10 @@ fn main() -> Result<()> {
     if cli.base_path == std::path::Path::new("/") {
         eprintln!("Error: Debug build requires explicit --base-path.");
         eprintln!("Use --base-path {} for development.", DEBUG_BASE_PATH_A);
-        eprintln!("Or  --base-path {} for the second instance.", DEBUG_BASE_PATH_B);
+        eprintln!(
+            "Or  --base-path {} for the second instance.",
+            DEBUG_BASE_PATH_B
+        );
         eprintln!("For production, use a release build.");
         std::process::exit(1);
     }

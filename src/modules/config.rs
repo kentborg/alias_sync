@@ -193,7 +193,6 @@ impl Config {
             Err(errors)
         }
     } // IMPLEMENT: Need to add other checks as we implement more, such as mTLS.
-
 }
 
 #[cfg(test)]
