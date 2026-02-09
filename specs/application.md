@@ -83,7 +83,16 @@ storage callbacks handle alias-file-specific work.
 
 ### Inbound, CLI Triggered (server role)
 
-TODO
+The daemon's inbound handler deserializes the `type` field from
+incoming messages and dispatches:
+
+- `"sync_request"` -> sync handler (existing logic)
+- `"status_request"` -> status handler: reads the alias file,
+  computes fingerprint, counts entries, returns a
+  `status_response`
+
+The status handler is read-only and does not acquire the sync
+lock.
 
 
 ## Storage Implementation
@@ -136,6 +145,7 @@ communications transport.
 
 ```json
 {
+  "type": "sync_request",
   "timestamp": "ISO 8601 with time and zone",
   "transaction_id": "randomly generated UUID",
   "expected_fingerprint": "SHA-256 hex string",
@@ -149,26 +159,30 @@ It is added by the application for debugging and log correlation.
 
 ### Sync Responses
 
+All sync responses include `"type": "sync_response"` for dispatch
+and a `"result"` field indicating the outcome.
+
 **Committed:**
 ```json
-{"transaction_id": "UUID", "type": "committed"}
+{"type": "sync_response", "transaction_id": "UUID", "result": "committed"}
 ```
 
 **Already done:**
 ```json
-{"transaction_id": "UUID", "type": "already_done"}
+{"type": "sync_response", "transaction_id": "UUID", "result": "already_done"}
 ```
 
 **Busy:**
 ```json
-{"transaction_id": "UUID", "type": "busy"}
+{"type": "sync_response", "transaction_id": "UUID", "result": "busy"}
 ```
 
 **Mismatch:**
 ```json
 {
+  "type": "sync_response",
   "transaction_id": "UUID",
-  "type": "mismatch",
+  "result": "mismatch",
   "message": "Human-readable description"
 }
 ```
@@ -181,14 +195,41 @@ between the two.
 **Error:**
 ```json
 {
+  "type": "sync_response",
   "transaction_id": "UUID",
-  "type": "error",
+  "result": "error",
   "message": "Human-readable description"
 }
 ```
 
 This is caused by some other error. It could be a full disk or a
 permissions problem, or it could be a bug in the program.
+
+
+### Status Request
+
+Sent by the `status` subcommand to the peer's daemon.
+
+```json
+{"type": "status_request"}
+```
+
+No other fields. The peer identifies the caller via the mTLS
+certificate.
+
+
+### Status Response
+
+```json
+{
+  "type": "status_response",
+  "fingerprint": "SHA-256 hex string",
+  "alias_count": 14
+}
+```
+
+The caller compares the peer's `fingerprint` to its own locally
+computed fingerprint to determine consistency.
 
 
 

@@ -303,43 +303,21 @@ The daemon logs a startup message and any certificate warnings
 to syslog (mail facility). Check `/var/log/mail.log`.
 
 
-### Test peer connectivity
+### Test with `status`
 
-TODO: A `status` or `ping` subcommand would be useful here.
-For now, check the daemon logs on both servers after both are
-started.
-
-
-### Test alias creation via CLI
+Run `status` on each server to verify the full installation:
 
 ```
-alias_sync new-alias test-install kent Test installation alias
+alias_sync status
 ```
 
-Verify it appears in the alias file on both servers:
+This checks configuration, certificates, alias file, peer
+connectivity (mTLS handshake + round trip), and fingerprint
+consistency -- all without modifying any state. See cli.md for
+output format and details.
 
-```
-grep test-install /var/lib/alias_sync/auto_aliases
-```
-
-Then clean it up by manually editing the file on both servers
-(no delete command yet).
-
-
-### Test alias creation via e-mail
-
-Send a test e-mail:
-
-```
-To: makeaddress@one-domain.com
-From: kent@one-domain.com
-Subject: test-email-install
-
-Test e-mail installation alias
-```
-
-Check that the alias appears on both servers and that a
-confirmation e-mail arrives.
+A successful result on both servers confirms the installation is
+complete and the two servers can communicate.
 
 
 ## Firewall

@@ -10,6 +10,7 @@ The program is a single binary with a subcommand-based CLI using
 - `new-alias` -- manual alias creation from the command line
 - `daemon` -- run as the listening server for inbound sync requests
 - `setup` -- initialize directories, certificates, and config
+- `status` -- check peer connectivity and file consistency
 
 All subcommands share a global `--base-path` option (see
 runtime-config.md for path resolution details).
@@ -201,6 +202,60 @@ production, the postinst runs as root and fixes ownership to the
 service user afterward. In debug, the developer owns everything.
 
 
+### status
+
+Check configuration, certificates, peer connectivity, and alias file
+consistency. Designed for installation verification and ongoing
+health checks.
+
+```
+alias_sync status
+```
+
+No additional arguments. Uses the config file for peer address;
+cert paths resolved via `--base-path` as usual.
+
+Does NOT require the local daemon to be running. Reads files
+directly and connects outbound to the peer. Read-only: no locks
+acquired, no state changes.
+
+Checks, in order:
+
+1. **Config** -- config file readable, `listen_port` and
+   `peer_address` present.
+2. **Certificates** -- `server.key` and `server.crt` exist.
+   `peer.crt` exists (missing = degraded, not fatal).
+3. **Alias file** -- exists and readable; count entries; compute
+   fingerprint.
+4. **Peer** -- connect to `peer_address`, perform full mTLS
+   handshake, send a status request, measure round-trip time.
+5. **Consistency** -- compare local fingerprint to peer's reported
+   fingerprint.
+
+Output is human-readable, one line per check:
+
+```
+Config:       ok (/etc/alias_sync/config.toml)
+Certificates: ok (peer.crt present)
+Alias file:   ok (14 entries, fingerprint a3b8...)
+Peer:         ok (server-b.example.com:8001, 45ms)
+Consistency:  ok (fingerprints match)
+```
+
+With problems:
+
+```
+Config:       ok
+Certificates: degraded (peer.crt missing)
+Alias file:   ok (14 entries, fingerprint a3b8...)
+Peer:         FAILED (connection refused)
+Consistency:  unknown (peer unreachable)
+```
+
+Can be run during installation before the daemon is started.
+Useful for verifying setup on each server.
+
+
 ## Exit Codes
 
 ### General (all subcommands)
@@ -267,6 +322,11 @@ to include the `pipe` subcommand in the argv line.
   certificate, missing required argument in non-interactive
   mode, etc.). Details printed to stderr.
 
+### status exit codes
+
+- `0` -- All checks passed.
+- `1` -- One or more checks failed. Details in the output.
+
 
 ## Future Subcommands
 
@@ -276,8 +336,6 @@ As the project grows (see application.md "Verbs" and email-format.md
 - `delete-alias` -- remove an alias
 - `modify-alias` -- change alias properties
 - `list-aliases` -- query existing aliases
-- `status` -- check daemon health, peer connectivity, file
-  consistency
 
 These follow the same pattern: parse arguments, check
 authorization, run sync protocol, report results.
