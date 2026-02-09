@@ -115,6 +115,15 @@ Authorization is based on the caller having appropriate group
 membership on the system. No `--sender` or identity argument is
 needed; the Unix process credentials are sufficient.
 
+Note: The CLI intentionally has more capability than the pipe
+subcommand. The pipe subcommand restricts users to creating
+aliases that deliver to themselves (the authenticated user). The
+CLI allows creating aliases with any destination, because shell
+access and group membership imply greater trust. The
+implementation should keep the alias-creation logic common but
+make the "recipient must match caller" check specific to the pipe
+path.
+
 
 ### daemon
 
