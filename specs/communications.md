@@ -70,7 +70,7 @@ When a peer connects:
 - TLS 1.3, mutual authentication (mTLS)
 - Self-signed certificates are expected
 - Certificate pinning: each peer is configured with the exact
-  certificate (or CA) to expect from the other
+  certificate to expect from the other (see mtls-certificates.md)
 - Certificate files reside at fixed paths under the configuration
   directory
 

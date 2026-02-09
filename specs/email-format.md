@@ -83,6 +83,24 @@ On failure, an error reply is sent:
   unreachable, etc.), and how to use the facility correctly.
 
 
+## Sending Mechanism
+
+The program sends outbound email (confirmations and error replies)
+by piping a composed message to `/usr/sbin/sendmail -t`, which
+Postfix provides. The `-t` flag tells sendmail to extract
+recipients from the message headers. This avoids opening an SMTP
+connection and lets Postfix handle queuing, DKIM, and delivery.
+
+Note: For the `pipe` subcommand, there is an alternative for
+errors. Postfix generates its own bounce when the pipe exits with
+a permanent failure code, and includes the program's stderr in
+the diagnostic. This may be sufficient for simple error cases,
+avoiding the need to compose and send a separate error email.
+When richer error content is needed (e.g., usage instructions),
+the program sends its own reply via sendmail and exits 0 so
+Postfix does not also bounce.
+
+
 ## Future Verbs
 
 Other operations will use separate special addresses rather than

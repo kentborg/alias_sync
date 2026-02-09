@@ -45,15 +45,16 @@ These are not configurable. They live at fixed locations under
 
 ### mTLS Certificates
 
-Stored under `CONFIG_DIR` (`/etc/alias_sync/`). Exact filenames TBD
-when mTLS is implemented, but expected to include:
+Stored under `CONFIG_DIR` (`/etc/alias_sync/`). See
+`mtls-certificates.md` for generation and setup.
 
-- CA certificate
-- Server certificate
-- Server private key
+- `server.key` -- this server's private key
+- `server.crt` -- this server's certificate
+- `peer.crt` -- the other server's certificate
 
 These files must be provisioned by the administrator. The program
-does not generate them. Both servers need matching CA trust.
+does not generate them. Each server trusts its peer's exact
+certificate (direct pinning, no CA).
 
 ### Alias File
 
