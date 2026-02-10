@@ -36,7 +36,7 @@ proceeding. The postrm does the same on purge.
 | Priority     | optional                                              |
 | Architecture | per build target (amd64, arm64, etc.)                 |
 | Depends      | `postfix`, `openssl`                                  |
-| Maintainer   | TBD                                                   |
+| Maintainer   | Kent Borg <kentborg@borg.org>                         |
 | Description  | E-mail alias synchronization for dual Postfix servers |
 
 The package name uses hyphens per Debian convention. The binary
