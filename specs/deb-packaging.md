@@ -302,8 +302,11 @@ are silent, real `adduser` prints a creation message, etc.).
 The detailed record of every command with full arguments is
 in `mock_commands.log` for inspection. See mock-commands.md.
 
-TODO: Verify exact `adduser` flags. Confirm that `--group`
-creates a group with the same name.
+The `adduser` flags are correct for Debian bookworm: `--system`
+creates a system user with shell `/usr/sbin/nologin`, `--group`
+creates a matching system group (without it, primary group
+defaults to `nogroup`), and `--no-create-home --home /nonexistent`
+is explicit about the default.
 
 #### Remaining steps (printed after first production install)
 
@@ -390,9 +393,13 @@ case "$1" in
         rm -f "$DPKG_ROOT<VAR_LIB_DIR>"/sent.*
         rmdir "$DPKG_ROOT<VAR_LIB_DIR>" 2>/dev/null || true
 
-        # Remove service user and group
+        # Remove service user, then group (deluser does not
+        # remove the primary group; separate delgroup needed).
         if system_cmd getent passwd <PKG_NAME> >/dev/null; then
-            system_cmd deluser --system <PKG_NAME> || true
+            system_cmd deluser --quiet --system <PKG_NAME> || true
+        fi
+        if system_cmd getent group <PKG_NAME> >/dev/null; then
+            system_cmd delgroup --quiet --system <PKG_NAME> || true
         fi
 
         # Print Postfix cleanup guidance (see below)
@@ -705,10 +712,12 @@ and **cli.md** have been updated to reflect this.
 
 ## Open Questions
 
-- Confirm `adduser --system --group --no-create-home` creates
-  both user and group correctly on Debian/bookworm.
-- Confirm whether `deluser --system` removes the primary group
-  or needs a separate `delgroup` call.
+- Confirmed: `adduser --system --group --no-create-home` creates
+  both user and group on Debian/bookworm. Shell defaults to
+  `/usr/sbin/nologin`, home defaults to `/nonexistent`.
+- Confirmed: `deluser --system` does not remove the primary
+  group. A separate `delgroup --system` call is needed (user
+  first, then group). The postrm script handles this.
 - Should the postinst detect a pre-existing manual installation
   (binary in `/usr/local/sbin/`) and warn about it?
 - Transaction file glob patterns (`*.staged`, `*.sent`): confirm
