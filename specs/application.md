@@ -275,10 +275,9 @@ reject with details:
 - Creation date and description (if from our managed file)
 
 This is a read-only check. The program never modifies files other
-than `ALIAS_FILE_PATH`.
-
-IMPLEMENT: Does an alias collision between multiple aliases files get
-reported by `postalias`? Of not, how do we detect that?
+than `ALIAS_FILE_PATH`. Neither `postalias` nor Postfix itself
+detects cross-file collisions; Postfix silently uses the first
+match in `alias_maps` order. Our own check is the only defense.
 
 
 ## Post-Commit Actions
