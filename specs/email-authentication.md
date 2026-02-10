@@ -117,23 +117,20 @@ normal sync protocol (see sync-protocol.md).
 Both servers must have the same e-mail users.
 
 
-## What This Replaces
+## Why This Is Not Security Through Obscurity
 
-This replaces the "security through obscurity" approach described in
-project-overview.md, where the e-mail format was kept non-public as the
-primary defense. With SASL authentication:
+The e-mail format can be public knowledge without security risk.
+SASL authentication is the access control, not the secrecy of the
+format. Specifically:
 
-- The e-mail format can be public knowledge without security risk.
 - Only authenticated users on the mail system can trigger alias
   creation.
 - Each request is tied to a specific authenticated identity.
+- The "alias delivers to self" check prevents abuse even by
+  authenticated users.
 
 The mTLS requirement for server-to-server communication (see
 sync-protocol.md) is a separate security layer and is unchanged.
-
-TODO: Update this and the project-overview.md. I think it is still
-worth mentioning that this is not "security through
-obscurity". (True?)
 
 
 ## Limitations
@@ -149,11 +146,12 @@ obscurity". (True?)
   the e-mail content. Content integrity is not a concern here because
   the program is invoked directly by the local Postfix instance with
   the message as delivered.
-
-TODO: Does this interact with the fact that this server does not have
-isolated domains? That is, there are multiple domains but only one set
-of users, each of which will receive mail no matter which domain it
-was sent to.
+- Multiple domains with shared users (non-isolated domains) is the
+  expected configuration and works naturally. SASL authentication is
+  per-user, not per-domain. The alias file is domain-agnostic
+  (Postfix alias maps have no domain component). The "destination
+  matches caller" check compares plain Linux usernames, independent
+  of which domain the request was sent to.
 
 
 ## Alternative Considered: Received Header Inspection
