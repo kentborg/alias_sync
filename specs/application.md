@@ -307,8 +307,8 @@ administrator. For CLI usage, errors go directly to the terminal.
 
 ## Daemon Monitoring
 
-The daemon watches the transaction file directory (probably using
-`inotify`) for crash recovery:
+The daemon watches the transaction file directory (using `inotify`)
+for crash recovery:
 
 1. New sent file appears -> start a timer (~2x typical
    transaction time)
@@ -317,16 +317,26 @@ The daemon watches the transaction file directory (probably using
 4. Timer fires, PID dead -> orphan detected
 5. Acquire sync lock, retry the transaction from the sent file
 
-   TODO: Does the daemon do this? Or does it fire off a new client
-   transaction?
+The daemon performs recovery itself rather than spawning a client
+process. It already has the transport and initiator code, and
+inline recovery is self-correcting: if recovery fails, the
+transaction file remains and the daemon retries. A spawned child
+would add failure modes (child crashes, needs its own recovery)
+without benefit.
 
-6. If peer unreachable, back off retry interval (max 5 minutes) 
+Recovery runs in a dedicated thread so a panic cannot bring down
+the daemon.
 
-   TODO: Can we make this step go away by letting the sent file
-   trigger us?
+If recovery fails because the peer is unreachable, the daemon
+sets a retry timer starting at the normal timeout interval and
+doubling on each failure, capped at 5 minutes. A successful
+recovery (or the file disappearing for any reason) cancels the
+retry timer and resets the interval. The transaction file's
+continued existence is the durable record of intent; the timer
+only controls pacing.
 
 The normal case (sent file appears and disappears within seconds)
-should be lightweight -- just a timer set and cancelled.
+is lightweight -- just a timer set and cancelled.
 
 
 ## Code Examples
