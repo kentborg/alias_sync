@@ -4,12 +4,14 @@ This document needs to be written and cover the following ways we
 depend on Postfix:
 
 - Receive e-mail messages requesting a new alias be created.
-- Deliver e-mail success replies that it was created.
-- Deliver e-mail error replies that it failed.
-- Tell us what other alias exist.
-- Run `postalias` when we have crated a new alias.
-
-Did I mess any? If so, add them to the list.
+  This includes SASL authentication data (`${sasl_username}`,
+  `${sasl_method}`) passed as command-line arguments via the pipe
+  transport -- this is our authentication mechanism.
+- Deliver e-mail replies (success confirmations and error reports),
+  both via `/usr/sbin/sendmail -t`.
+- Query what other aliases exist across all of Postfix's alias
+  files, via `postconf alias_maps` then reading those files.
+- Run `postalias` when we have created a new alias.
 
 For each of these, can we reasonably simulate what Postfix does?
 
