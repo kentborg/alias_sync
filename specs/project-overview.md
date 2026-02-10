@@ -104,6 +104,14 @@ supported by these other documents:
   `.deb` postinst and the Rust program run their full code paths
   during debug installs and testing.
 
+- `testing.md`
+
+  Testing strategy: unit tests, integration tests (single and
+  two-instance), and installation tests. Describes what we test
+  at each layer, the test infrastructure (mock command log
+  parsing, mail spool inspection), and what can only be verified
+  in production.
+
 
 ## Program Name
 
