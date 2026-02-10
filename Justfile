@@ -59,11 +59,17 @@ build-native:
 
 # Cross-compile for arm64 (Raspberry Pi 4)
 build-arm64:
-    cargo build --release --target aarch64-unknown-linux-gnu
+    @echo "BLOCKED: Cross-compilation toolchain not yet configured." && \
+    echo "TODO: rustup target add aarch64-unknown-linux-gnu + linker config" && \
+    echo "Remove this guard when ready." && \
+    exit 1
 
 # Build .deb package for arm64
 deb-arm64:
-    cargo deb --target aarch64-unknown-linux-gnu
+    @echo "BLOCKED: Cross-compilation toolchain not yet configured." && \
+    echo "TODO: rustup target add aarch64-unknown-linux-gnu + linker config" && \
+    echo "Remove this guard when ready." && \
+    exit 1
 
 # Build .deb package for host architecture
 deb:
