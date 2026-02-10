@@ -447,6 +447,96 @@ Integration tests create temporary directories for each test
 there, and clean up afterward. Tests must not share state.
 
 
+### Daemon process harness
+
+The two-instance integration tests run real daemon processes (the
+actual binary, not in-process threads). This is essential: real
+processes mean real PID files, real signal handling, real process
+isolation, and real mTLS connections over localhost TCP.
+
+A test harness module manages the daemon lifecycle:
+
+**Startup:**
+```rust
+struct TestDaemon {
+    child: Child,
+    base_path: PathBuf,
+    listen_port: u16,
+}
+
+impl TestDaemon {
+    fn start(base_path: &Path) -> Result<Self> {
+        // spawn: alias_sync --base-path {path} daemon
+        // wait for readiness
+        // return handle
+    }
+}
+```
+
+**Readiness detection:** After spawning the daemon process, the
+harness must wait until it is actually ready to accept
+connections before running test actions. Approach: poll the
+listen port with a TCP connect attempt, with a timeout (e.g.,
+5 seconds). The daemon is ready when the port accepts a
+connection. This avoids adding test-only code to the production
+binary.
+
+**Cleanup on failure:** The harness implements `Drop` to send
+SIGTERM and wait for the process to exit. This ensures daemons
+are cleaned up even if a test panics mid-way. The `Drop`
+implementation is the safety net; tests should also explicitly
+stop daemons to verify clean shutdown.
+
+```rust
+impl Drop for TestDaemon {
+    fn drop(&mut self) {
+        // SIGTERM, then wait with timeout, then SIGKILL
+    }
+}
+```
+
+**Running test actions:** Once both daemons are ready, the
+harness runs pipe or CLI subcommands against them by spawning
+short-lived processes with the appropriate `--base-path`. These
+are normal `Command::new("alias_sync")` calls that complete
+and return an exit code.
+
+**Timing-sensitive tests:** Some scenarios (simultaneous
+initiation, inbound during outbound) require things to happen
+concurrently. With real processes, precise timing is not
+possible. Two approaches:
+
+- **Accept non-determinism.** Run the test multiple times; it
+  should always produce a valid outcome (one succeeds, one gets
+  Busy), even if which side "wins" varies. The assertion is on
+  the invariant (both aliases exist after retries, files are
+  consistent), not on which specific side succeeds first.
+
+- **Use the unit-level tests for determinism.** The sync
+  protocol's in-memory transport allows precise control of
+  message ordering. Test the exact collision scenarios there.
+  The two-instance integration test only needs to verify that
+  the real system handles collisions gracefully, not that it
+  handles them in a specific order.
+
+
+### Two layers of transaction testing
+
+This is worth stating explicitly:
+
+| Layer                | Transport    | Speed  | Deterministic | Tests what                         |
+|----------------------|-------------|--------|---------------|------------------------------------|
+| Unit (sync protocol) | In-memory   | Fast   | Yes           | Protocol logic, lock behavior,     |
+|                      |             |        |               | state transitions, crash recovery  |
+| Integration (two     | Real mTLS   | Slower | Mostly        | Real binary, real TLS, real        |
+| instance)            | over TCP    |        |               | processes, real PID files           |
+
+Both layers are necessary. The unit tests catch protocol bugs
+quickly and deterministically. The integration tests catch
+problems that only appear with real processes, real network
+connections, and real filesystem interactions.
+
+
 ## What We Cannot Test Before Production
 
 - Real Postfix routing (does `makeaddress@domain` reach our pipe
