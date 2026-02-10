@@ -158,7 +158,8 @@ What it does (all paths resolved via `--base-path`):
    prompt interactively.
 3. Generate `server.key` and `server.crt` if they don't exist.
 4. Create empty `auto_aliases` if it doesn't exist.
-5. Run `postalias` if it is on PATH (skip gracefully if not).
+5. Run `postalias` on the alias file (found via PATH; see
+   mock-commands.md).
 
 What it does NOT do (these stay in the postinst):
 
@@ -176,20 +177,25 @@ Runs as root after dpkg installs the package files. The script
 follows the same linear flow regardless of whether `DPKG_ROOT`
 is set. System-level commands (user creation, ownership changes,
 systemd, Postfix) are routed through a `system_cmd` helper that
-either executes the command (production) or echoes it
-(alternate-root). This keeps the code paths parallel so that an
-alternate-root install produces output showing exactly what a
-production install would do.
+either executes the command normally (production) or resolves it
+through mock commands in the alternate root (debug). See
+mock-commands.md for the mock command implementations.
+
+This means the postinst runs every line in both modes -- no
+branches are skipped. The mocks validate arguments and log
+every call, catching errors during debug installs rather than
+during production installs.
 
 ```sh
 #!/bin/sh
 set -e
 
-# Helper: run a system-level command for real, or echo it
-# when installing into an alternate root.
+# Helper: run system-level commands for real in production,
+# or resolve them to mock commands under DPKG_ROOT.
+# See mock-commands.md for the mock implementations.
 system_cmd() {
     if [ -n "$DPKG_ROOT" ]; then
-        echo "[DPKG_ROOT: skip] $*"
+        PATH="$DPKG_ROOT/usr/sbin:$DPKG_ROOT/usr/bin:$PATH" "$@"
     else
         "$@"
     fi
@@ -232,12 +238,9 @@ case "$1" in
             fi
 
             # 4. Guided Postfix configuration.
-            if [ -n "$DPKG_ROOT" ]; then
-                echo "[DPKG_ROOT: skip] Postfix configuration guidance (queries host Postfix)"
-            else
-                # (See "Postfix Configuration Guidance" below.)
-                :
-            fi
+            #    Under DPKG_ROOT, postconf resolves to a mock that
+            #    returns canned values. See mock-commands.md.
+            #    (See "Postfix Configuration Guidance" below.)
 
             # 5. Enable and start service.
             system_cmd systemctl daemon-reload
@@ -260,37 +263,32 @@ case "$1" in
 esac
 ```
 
-Example output when installed with `dpkg --root=./data/...`:
+Example output when installed with `dpkg --root=./data/...`
+(assuming mock commands are set up per mock-commands.md):
 
 ```
-[DPKG_ROOT: skip] adduser --system --group --no-create-home --home /nonexistent alias_sync
+Adding system user 'alias_sync' (UID 999) ...
 Creating /data/.../etc/alias_sync/
 Creating /data/.../var/lib/alias_sync/
 Writing /data/.../etc/alias_sync/config.toml
 Generating certificates (CN=alias-sync-myhost.local)
 Creating /data/.../var/lib/alias_sync/auto_aliases
-[DPKG_ROOT: skip] chown root:alias_sync /etc/alias_sync
-[DPKG_ROOT: skip] chmod 750 /etc/alias_sync
-[DPKG_ROOT: skip] chown root:alias_sync /etc/alias_sync/config.toml
-[DPKG_ROOT: skip] chmod 640 /etc/alias_sync/config.toml
-[DPKG_ROOT: skip] chown alias_sync:alias_sync /etc/alias_sync/server.key
-[DPKG_ROOT: skip] chmod 600 /etc/alias_sync/server.key
-[DPKG_ROOT: skip] chown alias_sync:alias_sync /etc/alias_sync/server.crt
-[DPKG_ROOT: skip] chmod 644 /etc/alias_sync/server.crt
-[DPKG_ROOT: skip] chown alias_sync:alias_sync /var/lib/alias_sync
-[DPKG_ROOT: skip] chown alias_sync:alias_sync /var/lib/alias_sync/auto_aliases
-[DPKG_ROOT: skip] chown alias_sync:alias_sync /var/lib/alias_sync/auto_aliases.db
-[DPKG_ROOT: skip] Postfix configuration guidance (queries host Postfix)
-[DPKG_ROOT: skip] systemctl daemon-reload
-[DPKG_ROOT: skip] systemctl enable alias_sync
-[DPKG_ROOT: skip] systemctl start alias_sync
+
+=== Postfix configuration required ===
+1. alias_maps -- add our alias file
+   Current:   hash:/etc/aliases
+   Suggested: hash:/etc/aliases, hash:/var/lib/alias_sync/auto_aliases
+   ...
+
+postfix/postfix-script: refreshing the Postfix mail system
+Created symlink /etc/systemd/system/multi-user.target.wants/alias_sync.service ...
 ```
 
-The developer sees the full sequence of operations that would
-occur on a production server, with system-level commands clearly
-marked as skipped. The `setup` subcommand output (directory
-creation, cert generation, config writing) appears inline, since
-that code runs for real.
+The output looks like a production install. Mock commands mimic
+the console output of the real commands (real `chown`/`chmod`
+are silent, real `adduser` prints a creation message, etc.).
+The detailed record of every command with full arguments is
+in `mock_commands.log` for inspection. See mock-commands.md.
 
 TODO: Verify exact `adduser` flags. Confirm that `--group`
 creates a group with the same name.
@@ -324,7 +322,7 @@ set -e
 
 system_cmd() {
     if [ -n "$DPKG_ROOT" ]; then
-        echo "[DPKG_ROOT: skip] $*"
+        PATH="$DPKG_ROOT/usr/sbin:$DPKG_ROOT/usr/bin:$PATH" "$@"
     else
         "$@"
     fi
@@ -386,8 +384,9 @@ group, or whether a separate `delgroup` call is needed.
 
 The postinst queries Postfix with `postconf -h`, prints all
 required changes, then waits for the administrator to apply them
-before continuing. This section is skipped when `DPKG_ROOT` is
-set.
+before continuing. Under `DPKG_ROOT`, `postconf` resolves to a
+mock that returns canned values (see mock-commands.md), so the
+guidance logic executes and its output can be verified.
 
 The output is structured as a single block of instructions
 followed by one prompt:
@@ -572,26 +571,38 @@ LISTEN_PORT=8002 PEER_ADDRESS=localhost:8001 \
 ```
 
 The postinst detects `DPKG_ROOT` and calls `alias_sync setup`
-with `--base-path` set to the alternate root. User creation,
-Postfix guidance, and systemd management are skipped.
+with `--base-path` set to the alternate root. System-level
+commands and Postfix tools resolve to mock commands in the debug
+tree (see mock-commands.md).
 
 Environment variables `LISTEN_PORT` and `PEER_ADDRESS` pass
 configuration values to the postinst (defaults to 8001 and
 localhost:8001 if not set).
 
+Prerequisites: run `just setup-mocks` first to create the mock
+command symlinks in the debug filesystem trees.
+
 This tests:
 - The `.deb` extracts files to the correct paths
-- The postinst runs without errors
+- The postinst runs every line without errors (no branches
+  skipped)
 - The `setup` subcommand creates the expected directory tree,
   certificates, config, and alias file
-- The postinst correctly detects DPKG_ROOT and skips
-  system-level operations
+- `adduser` is called with the right flags
+- `chown`/`chmod` target the right files with the right values
+- Postfix guidance runs and produces correct output
+- `postalias`, `postmap`, and `postfix reload` are called
+  correctly
+- `systemctl` operations are called in the right order
+- `mock_commands.log` provides an ordered record of every
+  external command for inspection
 
-What it does NOT test (use a container for these):
-- User/group creation (`adduser`)
-- Postfix guidance (requires real Postfix)
-- systemd enable/start
-- File ownership (everything is owned by the developer/root)
+What it does NOT test:
+- That real Postfix routes mail or resolves aliases
+- That real `adduser` works on the target OS version
+- That real `systemctl` enables/starts the service
+- Actual file ownership (mock `chown` validates paths and
+  owner:group strings but can't set real ownership)
 
 
 ### Production installation flow

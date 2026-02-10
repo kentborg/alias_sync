@@ -185,9 +185,9 @@ Behavior (all paths resolved via `--base-path`):
    (EC P-256, self-signed, 10-year lifetime, CN derived from
    hostname). See mtls-certificates.md.
 5. Create empty `auto_aliases` file if it doesn't exist.
-6. Run `postalias` on the alias file if `postalias` is on PATH.
-   Skip gracefully if not available (common in debug
-   environments without Postfix).
+6. Run `postalias` on the alias file. Found via PATH, which
+   has `{base_path}/usr/sbin` prepended at startup (see
+   mock-commands.md).
 
 Each step is idempotent: if the file or directory already exists,
 it is left in place. This makes `setup` safe to run repeatedly.

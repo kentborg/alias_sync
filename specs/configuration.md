@@ -159,13 +159,17 @@ users list in the config file may be required.
 
 ### Postfix Tools
 
-The following Postfix commands are expected to be on the program's
-PATH:
+The program calls these Postfix commands at runtime:
 
 - `postconf` -- used to query `alias_maps` for conflict detection
 - `postalias` -- used to rebuild the alias database after changes
+- `sendmail` -- used to send e-mail replies
 
-The program does not configure where these live.
+At startup, the program prepends `{base_path}/usr/sbin` and
+`{base_path}/usr/bin` to PATH. In production this is a no-op
+(the real commands are already there). In debug environments,
+mock commands in the debug tree are found first. See
+mock-commands.md.
 
 
 ## Per-Server Differences

@@ -96,11 +96,13 @@ supported by these other documents:
   How we do logging.
   
   
-- `postfix-mocking.md`
+- `mock-commands.md`
 
   We want testing and debugging environments to be as close to
-  production as possible, including dependencies on a Postfix
-  installation that isn't present.
+  production as possible. A mock commands binary provides fake
+  versions of Postfix tools and system commands so that both the
+  `.deb` postinst and the Rust program run their full code paths
+  during debug installs and testing.
 
 
 ## Program Name
