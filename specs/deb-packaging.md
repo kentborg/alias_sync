@@ -52,6 +52,9 @@ must be derived from Cargo.toml at build time, not hardcoded:
 - `<PKG_NAME>` -- the package name (currently `alias_sync`)
 - `<CONFIG_DIR>` -- `/etc/<PKG_NAME>`
 - `<VAR_LIB_DIR>` -- `/var/lib/<PKG_NAME>`
+- `<BASE_PATH_ENV>` -- environment variable name: `<PKG_NAME>` uppercased,
+  hyphens replaced by underscores, plus `_BASE_PATH`
+  (currently `ALIAS_SYNC_BASE_PATH`)
 
 The user/group name and the systemd service name also derive
 from `<PKG_NAME>`. The implementation mechanism (shell variable,
@@ -206,7 +209,8 @@ set -e
 
 system_cmd() {
     if [ -n "$DPKG_ROOT" ]; then
-        PATH="$DPKG_ROOT/usr/sbin:$DPKG_ROOT/usr/bin:$PATH" "$@"
+        <BASE_PATH_ENV>="$DPKG_ROOT" \
+            PATH="$DPKG_ROOT/usr/sbin:$DPKG_ROOT/usr/bin:$PATH" "$@"
     else
         "$@"
     fi
@@ -333,7 +337,8 @@ set -e
 
 system_cmd() {
     if [ -n "$DPKG_ROOT" ]; then
-        PATH="$DPKG_ROOT/usr/sbin:$DPKG_ROOT/usr/bin:$PATH" "$@"
+        <BASE_PATH_ENV>="$DPKG_ROOT" \
+            PATH="$DPKG_ROOT/usr/sbin:$DPKG_ROOT/usr/bin:$PATH" "$@"
     else
         "$@"
     fi
@@ -360,7 +365,8 @@ set -e
 
 system_cmd() {
     if [ -n "$DPKG_ROOT" ]; then
-        PATH="$DPKG_ROOT/usr/sbin:$DPKG_ROOT/usr/bin:$PATH" "$@"
+        <BASE_PATH_ENV>="$DPKG_ROOT" \
+            PATH="$DPKG_ROOT/usr/sbin:$DPKG_ROOT/usr/bin:$PATH" "$@"
     else
         "$@"
     fi

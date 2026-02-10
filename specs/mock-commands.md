@@ -66,23 +66,28 @@ The binary dispatches on `argv[0]`:
 
 ```rust
 fn main() -> Result<()> {
+    let base_path = PathBuf::from(
+        std::env::var(BASE_PATH_ENV)
+            .context("mock commands require <BASE_PATH_ENV> to be set")?
+    );
+
     let name = std::env::args()
         .next()
         .and_then(|a| PathBuf::from(a).file_name()
             .map(|n| n.to_string_lossy().into_owned()));
 
     match name.as_deref() {
-        Some("sendmail") => mock_sendmail(),
-        Some("postconf") => mock_postconf(),
-        Some("postalias") => mock_postalias(),
-        Some("postmap") => mock_postmap(),
-        Some("postfix") => mock_postfix(),
-        Some("adduser") => mock_adduser(),
-        Some("deluser") => mock_deluser(),
-        Some("getent") => mock_getent(),
-        Some("chown") => mock_chown(),
-        Some("chmod") => mock_chmod(),
-        Some("systemctl") => mock_systemctl(),
+        Some("sendmail") => mock_sendmail(&base_path),
+        Some("postconf") => mock_postconf(&base_path),
+        Some("postalias") => mock_postalias(&base_path),
+        Some("postmap") => mock_postmap(&base_path),
+        Some("postfix") => mock_postfix(&base_path),
+        Some("adduser") => mock_adduser(&base_path),
+        Some("deluser") => mock_deluser(&base_path),
+        Some("getent") => mock_getent(&base_path),
+        Some("chown") => mock_chown(&base_path),
+        Some("chmod") => mock_chmod(&base_path),
+        Some("systemctl") => mock_systemctl(&base_path),
         _ => bail!("mock_commands: unknown command: {:?}", name),
     }
 }
@@ -136,7 +141,8 @@ alternate root.
 ### By the Rust program (runtime)
 
 Early in startup, after parsing `--base-path`, the program
-prepends the base-path bin directories to PATH:
+prepends the base-path bin directories to PATH and exports
+base_path for mock commands:
 
 ```rust
 let prepend = format!(
@@ -146,27 +152,33 @@ let prepend = format!(
 );
 let current = std::env::var("PATH").unwrap_or_default();
 std::env::set_var("PATH", format!("{}:{}", prepend, current));
+std::env::set_var(BASE_PATH_ENV, &base_path);
 ```
 
 After this, all `Command::new("postalias")`,
 `Command::new("postconf")`, and `Command::new("sendmail")` calls
 resolve through normal PATH lookup. No per-call-site logic
-needed.
+needed. Mock commands inherit `<BASE_PATH_ENV>` from the
+environment and use it to locate their filesystem (log files,
+mock passwd, mock mail spool, etc.).
 
 In production (`--base-path /`), this prepends `/usr/sbin` and
 `/usr/bin` which are already on PATH -- effectively a no-op.
+The env var is set to `/`, which real commands ignore.
 In debug mode, mock symlinks in the debug tree are found first.
 
 ### By the postinst (installation)
 
 The postinst shell script uses the same approach via a
 `system_cmd` helper. Under `DPKG_ROOT`, it prepends the
-alternate root's bin directories to PATH:
+alternate root's bin directories to PATH and exports base_path
+for mock commands:
 
 ```sh
 system_cmd() {
     if [ -n "$DPKG_ROOT" ]; then
-        PATH="$DPKG_ROOT/usr/sbin:$DPKG_ROOT/usr/bin:$PATH" "$@"
+        <BASE_PATH_ENV>="$DPKG_ROOT" \
+            PATH="$DPKG_ROOT/usr/sbin:$DPKG_ROOT/usr/bin:$PATH" "$@"
     else
         "$@"
     fi
@@ -174,7 +186,8 @@ system_cmd() {
 ```
 
 In production (`DPKG_ROOT` unset), commands run normally. Under
-`DPKG_ROOT`, they resolve to the mocks. The same script, the
+`DPKG_ROOT`, they resolve to the mocks and receive `<BASE_PATH_ENV>`
+so they can find their filesystem root. The same script, the
 same code path, no branches skipped.
 
 ### Non-mocked commands
