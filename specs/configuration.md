@@ -63,7 +63,7 @@ At `ALIAS_FILE_PATH` (`/var/lib/alias_sync/auto_aliases`). See
 ### Transaction Files
 
 Staged and sent files live under `VAR_LIB_DIR`
-(`/var/lib/alias_sync/`). See `sync-protocol.md`.
+(`/var/lib/alias_sync/`). See `sync.md`.
 
 
 ### PID and Lock Files

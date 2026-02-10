@@ -89,7 +89,7 @@ allocating, transmitting, receiving, and processing it.
 | `request_timeout`   | 60 seconds | Full session: connect through response |
 
 Note: There is nothing special about these timeout values and they
-could be changed. There were merely sensible seeming values.
+could be changed. These were merely sensible-seeming values.
 
 
 ## Configuration

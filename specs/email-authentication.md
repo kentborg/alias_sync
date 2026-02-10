@@ -111,7 +111,7 @@ The e-mail can arrive at either server. The authentication check
 happens on whichever server receives the e-mail -- both servers run
 Postfix with SASL authentication on their submission ports. Once
 authenticated and validated, the alias creation proceeds via the
-normal sync protocol (see sync-protocol.md).
+normal sync protocol (see sync.md).
 
 Both servers must have the same e-mail users.
 
@@ -129,7 +129,7 @@ format. Specifically:
   authenticated users.
 
 The mTLS requirement for server-to-server communication (see
-sync-protocol.md) is a separate security layer and is unchanged.
+sync.md) is a separate security layer and is unchanged.
 
 
 ## Limitations
@@ -179,7 +179,7 @@ if needed.
   This is the primary mechanism we depend on.
 
 - **Postfix postconf(5) man page** --
-  [[https://www.postfix.org/postconf.5.html[[ or 
+  [[https://www.postfix.org/postconf.5.html]] or `man postconf`
   Documents `smtpd_sasl_authenticated_header` (the alternative
   Received header approach) and other SASL-related parameters.
 

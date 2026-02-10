@@ -55,7 +55,7 @@ supported by these other documents:
 - `email-format.md`
 
   Users create new aliases via a specially formatted e-mail, this
-  documents defines that simple format.
+  document defines that simple format.
 
 - `email-authentication.md`
 
