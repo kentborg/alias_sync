@@ -63,7 +63,7 @@ In `master.cf`, define a pipe transport for the alias handler:
 ```
 alias_handler  unix  -  n  n  -  -  pipe
     flags=F user=alias_sync
-    argv=/usr/local/sbin/alias_sync pipe
+    argv=/usr/sbin/alias_sync pipe
     --sasl-user ${sasl_username}
     --sender ${sender}
     --recipient ${recipient}

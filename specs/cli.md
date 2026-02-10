@@ -63,7 +63,7 @@ Postfix master.cf configuration:
 ```
 alias_handler  unix  -  n  n  -  -  pipe
     flags=F user=alias_sync
-    argv=/usr/local/sbin/alias_sync pipe
+    argv=/usr/sbin/alias_sync pipe
     --sasl-user ${sasl_username}
     --sender ${sender}
     --recipient ${recipient}

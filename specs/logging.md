@@ -101,7 +101,5 @@ world-readable by Postfix).
 
 ## Open Questions
 
-- Mechanism for changing log level (CLI flag like `--verbose`,
-  `--debug`, or a runtime signal).
 - Log message format details (syslog handles timestamps and
   facility; what else do we include in the message body?).

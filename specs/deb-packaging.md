@@ -207,7 +207,7 @@ case "$1" in
             # === First install ===
 
             # 1. Create service user and group.
-            if ! getent passwd alias_sync >/dev/null 2>&1; then
+            if ! system_cmd getent passwd alias_sync >/dev/null 2>&1; then
                 system_cmd adduser --system --group \
                     --no-create-home --home /nonexistent alias_sync
             fi
@@ -223,18 +223,20 @@ case "$1" in
             fi
 
             # 3. Fix ownership to service user.
-            system_cmd chown root:alias_sync /etc/alias_sync
-            system_cmd chmod 750 /etc/alias_sync
-            system_cmd chown root:alias_sync /etc/alias_sync/config.toml
-            system_cmd chmod 640 /etc/alias_sync/config.toml
-            system_cmd chown alias_sync:alias_sync /etc/alias_sync/server.key
-            system_cmd chmod 600 /etc/alias_sync/server.key
-            system_cmd chown alias_sync:alias_sync /etc/alias_sync/server.crt
-            system_cmd chmod 644 /etc/alias_sync/server.crt
-            system_cmd chown alias_sync:alias_sync /var/lib/alias_sync
-            system_cmd chown alias_sync:alias_sync /var/lib/alias_sync/auto_aliases
-            if [ -f /var/lib/alias_sync/auto_aliases.db ] || [ -n "$DPKG_ROOT" ]; then
-                system_cmd chown alias_sync:alias_sync /var/lib/alias_sync/auto_aliases.db
+            #    $DPKG_ROOT is empty in production, so paths
+            #    resolve to their absolute locations as-is.
+            system_cmd chown root:alias_sync "$DPKG_ROOT/etc/alias_sync"
+            system_cmd chmod 750 "$DPKG_ROOT/etc/alias_sync"
+            system_cmd chown root:alias_sync "$DPKG_ROOT/etc/alias_sync/config.toml"
+            system_cmd chmod 640 "$DPKG_ROOT/etc/alias_sync/config.toml"
+            system_cmd chown alias_sync:alias_sync "$DPKG_ROOT/etc/alias_sync/server.key"
+            system_cmd chmod 600 "$DPKG_ROOT/etc/alias_sync/server.key"
+            system_cmd chown alias_sync:alias_sync "$DPKG_ROOT/etc/alias_sync/server.crt"
+            system_cmd chmod 644 "$DPKG_ROOT/etc/alias_sync/server.crt"
+            system_cmd chown alias_sync:alias_sync "$DPKG_ROOT/var/lib/alias_sync"
+            system_cmd chown alias_sync:alias_sync "$DPKG_ROOT/var/lib/alias_sync/auto_aliases"
+            if [ -f "$DPKG_ROOT/var/lib/alias_sync/auto_aliases.db" ] || [ -n "$DPKG_ROOT" ]; then
+                system_cmd chown alias_sync:alias_sync "$DPKG_ROOT/var/lib/alias_sync/auto_aliases.db"
             fi
 
             # 4. Guided Postfix configuration.
@@ -253,11 +255,7 @@ case "$1" in
         else
             # === Upgrade from version $2 ===
             system_cmd systemctl daemon-reload
-            if [ -z "$DPKG_ROOT" ] && systemctl is-active --quiet alias_sync; then
-                system_cmd systemctl restart alias_sync
-            else
-                system_cmd systemctl restart alias_sync
-            fi
+            system_cmd systemctl restart alias_sync
         fi
         ;;
 esac
@@ -344,25 +342,37 @@ Runs as root after dpkg removes the package files.
 ```sh
 #!/bin/sh
 set -e
+
+system_cmd() {
+    if [ -n "$DPKG_ROOT" ]; then
+        PATH="$DPKG_ROOT/usr/sbin:$DPKG_ROOT/usr/bin:$PATH" "$@"
+    else
+        "$@"
+    fi
+}
+
 case "$1" in
     purge)
-        # Remove config and generated files
-        rm -f /etc/alias_sync/config.toml
-        rm -f /etc/alias_sync/server.key
-        rm -f /etc/alias_sync/server.crt
-        rm -f /etc/alias_sync/peer.crt
-        rmdir /etc/alias_sync 2>/dev/null || true
+        # Remove config and generated files.
+        # $DPKG_ROOT is empty in production, so paths resolve
+        # to their absolute locations as-is.
+        rm -f "$DPKG_ROOT/etc/alias_sync/config.toml"
+        rm -f "$DPKG_ROOT/etc/alias_sync/server.key"
+        rm -f "$DPKG_ROOT/etc/alias_sync/server.crt"
+        rm -f "$DPKG_ROOT/etc/alias_sync/peer.crt"
+        rmdir "$DPKG_ROOT/etc/alias_sync" 2>/dev/null || true
 
-        rm -f /var/lib/alias_sync/auto_aliases
-        rm -f /var/lib/alias_sync/auto_aliases.db
-        # Transaction files from sync protocol
-        rm -f /var/lib/alias_sync/*.staged
-        rm -f /var/lib/alias_sync/*.sent
-        rmdir /var/lib/alias_sync 2>/dev/null || true
+        rm -f "$DPKG_ROOT/var/lib/alias_sync/auto_aliases"
+        rm -f "$DPKG_ROOT/var/lib/alias_sync/auto_aliases.db"
+        # Transaction files from sync protocol (named staged.PID_xxxxx
+        # and sent.PID_xxxxx per application.md)
+        rm -f "$DPKG_ROOT/var/lib/alias_sync"/staged.*
+        rm -f "$DPKG_ROOT/var/lib/alias_sync"/sent.*
+        rmdir "$DPKG_ROOT/var/lib/alias_sync" 2>/dev/null || true
 
         # Remove service user and group
-        if getent passwd alias_sync >/dev/null; then
-            deluser --system alias_sync || true
+        if system_cmd getent passwd alias_sync >/dev/null; then
+            system_cmd deluser --system alias_sync || true
         fi
 
         # Print Postfix cleanup guidance (see below)
@@ -664,11 +674,9 @@ optional at startup (degraded mode), and the daemon monitors all
 three certificate files for live reloading. See its "Startup
 Validation" and "Live Certificate Reloading" sections.
 
-The binary path changes from `/usr/local/sbin/alias_sync`
-(manual install convention) to `/usr/sbin/alias_sync` (Debian
-package convention). The `master.cf` example in
-**email-authentication.md** and **cli.md** should be updated to
-reflect this.
+The binary path is `/usr/sbin/alias_sync` (Debian package
+convention). The `master.cf` examples in **email-authentication.md**
+and **cli.md** have been updated to reflect this.
 
 
 ## Open Questions

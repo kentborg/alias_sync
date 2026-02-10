@@ -34,7 +34,7 @@ the persistent shared state between the two servers.
 
 Cases:
 - Empty file
-- File with only standard aliases (metadata entries)
+- File with only conforming entries (metadata + alias)
 - File with legacy entries (alias lines without metadata comments)
 - Mixed: some entries with metadata, some without
 - Entries near the 5k UTF-8 character comment limit
@@ -73,10 +73,11 @@ fixtures to supplement hand-crafted inputs.
 ### E-mail authentication
 
 The SASL validation logic is security-critical. Test:
-- Valid SASL user, matching sender -> accept
+- Valid SASL user, alias destination matches user -> accept
 - Empty SASL user (unauthenticated) -> silent drop (exit 0)
-- SASL user doesn't match sender -> reject
-- SASL method present but user empty -> silent drop
+- SASL user present but not in authorized list -> reject
+- Alias destination doesn't match SASL user -> reject (the
+  new alias must deliver to the authenticated user)
 
 ### Alias conflict detection
 
@@ -376,7 +377,9 @@ mock-commands.md).
 1. Build the `.deb` with `cargo deb`.
 2. Install into both debug roots with `dpkg --root=...`.
 3. Verify `mock_commands.log` contains, in order:
+   - `getent passwd alias_sync` (user existence check)
    - `adduser --system --group ...`
+   - `postalias` (called by the setup subcommand)
    - `chown` and `chmod` calls for each expected file
    - `postconf -h` queries for Postfix guidance
    - `postmap` for transport file
