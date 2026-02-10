@@ -114,8 +114,6 @@ Certificate paths are fixed by convention, not configurable.
 
 ## Application Interface
 
-TODO: This section is too terse, please give more explanation.
-
 From the application's perspective, the transport exposes:
 
 ```
