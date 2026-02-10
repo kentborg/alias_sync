@@ -25,7 +25,6 @@ prints specific guidance (current values alongside suggested
 changes) and waits for the administrator to apply them before
 proceeding. The postrm does the same on purge.
 
-This spec supersedes installation.md.
 
 
 ## Package Metadata
@@ -682,10 +681,6 @@ The output `.deb` appears in `target/debian/`.
 
 
 ## Relationship to Other Specs
-
-This spec supersedes **installation.md**. The manual procedure
-described there is now automated by the package. installation.md
-should be updated to reference this spec.
 
 **cli.md** has a new `setup` subcommand section specifying the
 interface used by the postinst and debug workflows.

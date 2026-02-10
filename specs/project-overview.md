@@ -81,10 +81,6 @@ supported by these other documents:
   debug mode on a development machine vs. running on two production
   servers thousands of miles apart.
 
-- `installation.md`
-
-  How we install the program, in both debug and production environment.
-
 - `deb-packaging.md`
 
   We install via a Debian `.deb` package, for both production *and*
