@@ -57,6 +57,18 @@ build-release:
 build-native:
     RUSTFLAGS="-C target-cpu=native" cargo build --release
 
+# Cross-compile for arm64 (Raspberry Pi 4)
+build-arm64:
+    cargo build --release --target aarch64-unknown-linux-gnu
+
+# Build .deb package for arm64
+deb-arm64:
+    cargo deb --target aarch64-unknown-linux-gnu
+
+# Build .deb package for host architecture
+deb:
+    cargo deb
+
 # Clean build artifacts
 clean:
     cargo clean
