@@ -38,14 +38,23 @@ The sync protocol maintains an exclusive lock to prevent concurrent
 access to the data. At most one transaction (inbound or outbound)
 is active at a time.
 
-- **Outbound**: the initiator holds the lock from before reading
-  current data through commit (or cleanup on failure)
-- **Inbound**: the responder acquires the lock before processing;
-  if the lock is held, it responds Busy without processing
+- **Outbound** (pipe or CLI process): acquires the lock before
+  reading current data; holds it through commit (or cleanup on
+  failure)
+- **Inbound** (daemon handling peer request): acquires the lock
+  before processing; if held, responds Busy without processing
 
-The lock is in-memory and dies with the process. On restart, it is
-always free (stale transaction files handle crash recovery
-separately).
+The lock is file-based (`flock(2)` on `SYNC_LOCK_PATH`) because
+multiple OS processes need to coordinate: the long-lived daemon
+handles inbound sync, while each pipe or CLI invocation is a
+separate short-lived process that initiates outbound sync.
+Acquisition is non-blocking: if the lock is held, pipe/CLI
+processes exit with EX_TEMPFAIL (Postfix retries), and the daemon's
+inbound handler responds Busy (peer retries).
+
+On process death, `flock` releases automatically. Crash recovery
+(see below) can therefore acquire the lock without risk of
+deadlock from a dead holder.
 
 
 ## Storage Requirements
@@ -210,12 +219,14 @@ additional metadata are implementation choices.
 
 ## Collision Handling
 
-The exclusive lock is the primary exclusion mechanism:
+The file-based exclusive lock is the primary exclusion mechanism:
 
-- Local transaction in progress, peer sends request: lock is held,
+- Local outbound in progress, peer sends request: lock is held,
   responder replies Busy
-- Inbound request being handled, local transaction attempted:
-  lock is held, acquire fails with "locally busy"
+- Inbound request being handled, local outbound attempted: lock is
+  held, pipe/CLI exits EX_TEMPFAIL
+- Two pipe processes on the same server: one acquires the lock,
+  the other exits EX_TEMPFAIL (Postfix retries later)
 - Both peers initiate simultaneously: both see the other as busy,
   natural retry timing resolves
 
@@ -237,12 +248,12 @@ The responder is idempotent. Recovery is: **resend**.
 | Stale staged   | Delete (never reached peer, no consistency risk) |
 | Stale sent     | Resend to peer, commit or fail based on response |
 
-"Stale" means the owning process is no longer running. The exclusive
-lock is in-memory and dies with the process, so it is always free on
-recovery.
+"Stale" means the owning process is no longer running. Since
+`flock` releases on process death, the lock is always available
+for recovery.
 
-Recovery runs under the lock: acquire, resend, commit or fail,
-release.
+Recovery runs under the lock: acquire (blocking), resend, commit
+or fail, release.
 
 
 ## Implementation Note

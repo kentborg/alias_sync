@@ -46,7 +46,7 @@ Note: `base_path` is NOT in the config file (chicken-and-egg problem).
   - `var_lib_dir() -> PathBuf` (VAR_LIB_DIR)
   - `alias_file() -> PathBuf` (ALIAS_FILE_PATH)
   - `server_pid_file() -> PathBuf` (SERVER_PID_PATH)
-  - `client_pid_file() -> PathBuf` (CLIENT_PID_PATH)
+  - `sync_lock_file() -> PathBuf` (SYNC_LOCK_PATH)
 
 - `validate(&self) -> Result<(), Vec<ConfigError>>` - Checks all
   required paths exist and are accessible (see section 5)

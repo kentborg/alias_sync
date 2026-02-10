@@ -66,10 +66,10 @@ Staged and sent files live under `VAR_LIB_DIR`
 (`/var/lib/alias_sync/`). See `sync-protocol.md`.
 
 
-### PID Files
+### PID and Lock Files
 
-- Server: `SERVER_PID_PATH` (`/var/run/alias_sync_server.pid`)
-- Client: `CLIENT_PID_PATH` (`/var/run/alias_sync_client.pid`)
+- Server PID: `SERVER_PID_PATH` (`/var/run/<PKG_NAME>.pid`)
+- Sync lock: `SYNC_LOCK_PATH` (`<VAR_LIB_DIR>/sync.lock`)
 
 
 ## Compile-Time Constants
