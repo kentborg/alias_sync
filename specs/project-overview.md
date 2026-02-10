@@ -20,7 +20,7 @@ This project is software to make it easy for my (very few) users to
 create new aliases, on-the-fly, and have them synchronized between the
 two servers.
 
-The project will be written in Rust. This is also my first Claude Code
+The project is written in Rust. This is also my first Claude Code
 project.
 
 
@@ -68,7 +68,7 @@ supported by these other documents:
 - `mtls-certificates.md`
 
   We do mutual TLS authentication, using pinned self-signed
-  certificates
+  certificates.
 
 - `configuration.md`
 
@@ -99,7 +99,7 @@ supported by these other documents:
 - `postfix-mocking.md`
 
   We want testing and debugging environments to be as close to
-  prodution as possible, including dependencies on a Postfix
+  production as possible, including dependencies on a Postfix
   installation that isn't present.
 
 
@@ -113,8 +113,8 @@ at other files a bit odd.
 ## Limitation
 
 Though the two servers are redundant and expected to be able to
-operate independently, this feature will (at least initially) only
-work when both servers are up and running and can communicate with
+operate independently, this feature (at least initially) only
+works when both servers are up and running and can communicate with
 each other.
 
 
@@ -122,7 +122,7 @@ each other.
 
 New aliases are created by two means:
 
-- An e-mail sent to a special address, with a speific format
+- An e-mail sent to a special address, with a specific format
   requesting a new alias be created.
   
 - A CLI command.
@@ -140,7 +140,7 @@ This program has two external points of attack that need to be secure:
 
   This is secured by only processing e-mails that originate via SASL
   e-mail, by slightly constraining what a request e-mail can do (only
-  direct the alias the the originating user), and by declaring that we
+  direct the alias to the originating user), and by declaring that we
   trust our users. This is a private e-mail server with only a few
   users who are all essentially family, deciding to trust them is
   outside the security boundaries of this project.
@@ -167,7 +167,7 @@ We are mitigating this in the following ways:
   vulnerabilities in real systems. We are avoiding them from the
   start.
   
-  Further, beyond memury safety, Rust insists upon extensive
+  Further, beyond memory safety, Rust insists upon extensive
   consistency and thoroughness across the whole program and its
   dependencies. This should improve the quality of our business logic
   and its implementation. This improves our security.
@@ -177,7 +177,7 @@ We are mitigating this in the following ways:
 
   For example, by using `rustls` instead of a Rust wrapper around
   OpenSSL avoids all the memory safety problems that are certain to
-  exist in the the C sources of that package.
+  exist in the C sources of that package.
   
   
 - Designing carefully.
@@ -188,7 +188,7 @@ We are mitigating this in the following ways:
   about "move right".
   
   In our case we are doing design first (moving it to the left) and
-  deferring imprementation (moving it to the right) until design and
+  deferring implementation (moving it to the right) until design and
   plans for implementation are complete.
   
   This design also has an emphasis on simplicity and not including
@@ -208,8 +208,8 @@ We are mitigating this in the following ways:
   implementation.
 
   Very careful specifications are to make it both possible for Claude
-  to write the code, but also to make is so that Claude's
-  participipation makes this program more robust instead of less.
+  to write the code, but also to make it so that Claude's
+  participation makes this program more robust instead of less.
   
   More robust is more reliable and better security.
 
@@ -217,11 +217,11 @@ We are mitigating this in the following ways:
 - Declared an ambitious and possibly silly goal.
 
   We have the ambition for this program to be complete, to work, and
-  to work correctly, the very first time is run. We have the ambition
+  to work correctly, the very first time it is run. We have the ambition
   to have it install correctly the very first time it is installed.
   
   We are giving ourselves the chance (and requirement) to run this in
-  an offline, debug mode before deplying in production, but that debug
+  an offline, debug mode before deploying in production, but that debug
   mode also has the same ambition for correctness, including having an
   install procedure that is as close to production as possible.
   
@@ -242,19 +242,19 @@ aliases.
 ### Aliases
 
 Postfix installations have a default `/etc/aliases` file for
-aliases. We consider this a ficility that is outside our control and
+aliases. We consider this a facility that is outside our control and
 we will not be touching that file. Instead we will have our own
 aliases file, in a directory that we create, that will be in the
 aliases format but will also follow additional conventions to make it
 suitable for automated editing. This file should not be edited
-manually ecept with care, by someone who is aware of this program and
-its requireents.
+manually except with care, by someone who is aware of this program and
+its requirements.
 
 
 ### E-mail Triggered Alias Creation
 
-Users will be creating new aliases via special e-mail messages, and we
-configure Postfix run our program on receiving messages sent to that
+Users create new aliases via special e-mail messages, and we
+configure Postfix to run our program on receiving messages sent to that
 address. Further, we have Postfix passing to our program SASL details
 of the e-mail so we can only honor authenticated e-mails sent by our
 users.
@@ -263,13 +263,12 @@ users.
 ### E-mail Replies
 
 We also use Postfix to reply to the user to report errors or to send a
-test message to the new alias to confirm the alias's successfl
+test message to the new alias to confirm the alias's successful
 creation.
 
 
 ## Single Executable
 
-There will be a single executable. It will be run as a daemon to
-implement the server, it will be invoked by Postfix when a special
-alias creating e-mail arrives, it will be run manually by the
-administrator to use the CLI.
+There is a single executable. It is run as a daemon to implement the
+server, it is invoked by Postfix when a special alias creating e-mail
+arrives, and it is run manually by the administrator to use the CLI.
