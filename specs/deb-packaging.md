@@ -139,6 +139,24 @@ RuntimeDirectory=<PKG_NAME>
 Restart=on-failure
 RestartSec=5
 
+# Hardening
+NoNewPrivileges=true
+ProtectSystem=strict
+ProtectHome=true
+PrivateTmp=true
+PrivateDevices=true
+ProtectKernelTunables=true
+ProtectKernelModules=true
+ProtectControlGroups=true
+RestrictSUIDSGID=true
+RestrictNamespaces=true
+LockPersonality=true
+MemoryDenyWriteExecute=true
+RestrictRealtime=true
+SystemCallArchitectures=native
+ReadWritePaths=<VAR_LIB_DIR>
+ReadOnlyPaths=<CONFIG_DIR>
+
 [Install]
 WantedBy=multi-user.target
 ```
@@ -149,9 +167,14 @@ to create `/var/run/` directories during installation. (On modern
 systems `/var/run` is a symlink to `/run` on tmpfs and does not
 survive reboot.)
 
-TODO: Add systemd hardening directives (ProtectSystem,
-NoNewPrivileges, etc.) once the daemon's exact filesystem access
-patterns are confirmed during implementation.
+The hardening directives lock down the daemon's environment:
+`ProtectSystem=strict` makes the filesystem read-only except
+paths listed in `ReadWritePaths`; `ReadOnlyPaths` ensures the
+config directory is accessible but not writable. The daemon
+can still execute Postfix tools (`postalias`, `postconf`,
+`sendmail`) because `/usr/sbin` is readable under `strict`.
+Network access (listen + outbound to peer) is unrestricted;
+`PrivateNetwork` is deliberately not used.
 
 
 ## The `setup` Subcommand
