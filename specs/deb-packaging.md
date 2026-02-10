@@ -741,10 +741,8 @@ and **cli.md** have been updated to reflect this.
 - Confirmed: `deluser --system` does not remove the primary
   group. A separate `delgroup --system` call is needed (user
   first, then group). The postrm script handles this.
-- Should the postinst detect a pre-existing manual installation
-  (binary in `/usr/local/sbin/`) and warn about it?
-- Transaction file glob patterns (`*.staged`, `*.sent`): confirm
-  these match the actual file extensions used in sync-protocol.md.
+- Transaction file naming (`staged.*`, `sent.*`) is an
+  implementation choice per sync.md. The postrm globs match.
 - `just test-deb` uses `sudo dpkg --root=...` (not `fakeroot`).
   `dpkg --root` needs root for its internal operations;
   `fakeroot` is for building packages, not installing them.
