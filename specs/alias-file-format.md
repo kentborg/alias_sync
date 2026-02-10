@@ -15,13 +15,12 @@ Same path on both servers.
 The file begins with an explanatory header:
 
 ```
-# Auto-generated aliases managed by <put PKG_NAME value here>
+# Auto-generated aliases managed by <PKG_NAME>
 #
-# New entries are added by sending specially formatted e-mail to [TBD].
-# Each entry has a metadata comment (date and description) followed by
-# the alias line. Format is particular - edit by hand only with care.
-#
-# See: [TBD where to look for further information]
+# New entries are added by sending specially formatted e-mail to
+# makeaddress@<your-domain>. Each entry has a metadata comment
+# (date and description) followed by the alias line.
+# Format is particular - edit by hand only with care.
 ```
 
 
@@ -82,6 +81,27 @@ is reserved, for now, only date and description are used.
 This file is used in addition to any conventional aliases files, such
 as `/etc/aliases`. Postfix must be configured to read from this file
 (via `postalias` to build the database).
+
+
+## Alias Name Validation
+
+An alias name is valid if it is a legal unquoted local-part of an
+e-mail address per RFC 5321 (a "dot-string"): one or more atoms
+separated by dots, where each atom consists of letters, digits, and
+the characters ``!#$%&'*+-/=?^_`{|}~``.
+
+Additional constraints:
+
+- **Case-insensitive**: Postfix lowercases alias lookups, so
+  `Kent-Foo` and `kent-foo` are the same alias. Names are stored
+  lowercase.
+- **No quoted forms**: The quoted-string form (`"odd name"`) is
+  legal per RFC but impractical as an e-mail alias. Rejected.
+- **Non-empty**: The local-part must have at least one character.
+
+Validation is applied when creating a new alias (both the e-mail
+and CLI paths). Invalid names are rejected with an error before
+the sync protocol is invoked.
 
 
 ## Conflict Detection
@@ -197,4 +217,5 @@ pub struct AliasEntry {
 Comments are truncated with a warning beyond 5k UTF-8 characters, to
 prevent unbounded memory use.
 
-Aliases follow rules for e-mail addresses and will error if violated.
+Alias names must be valid per the Alias Name Validation section
+above.
