@@ -98,15 +98,60 @@ Test:
 - Unknown fields (should be ignored, not rejected -- forward
   compatibility)
 
-### Sync protocol state machine
+### Sync protocol transactions
 
-The sync protocol has well-defined states and transitions. Test
-each transition, including error paths:
-- Normal flow: propose -> accept -> commit -> done
-- Proposal rejected (conflict detected by peer)
-- Peer unreachable during proposal
-- Peer unreachable during commit (requires recovery)
-- Duplicate proposal (transaction ID collision)
+The sync protocol (sync.md) specifies an in-memory transport
+interface, so the sync engine can be tested with in-memory
+channels instead of real mTLS connections. This makes
+transaction tests fast and deterministic.
+
+**Every response type:**
+- Committed: normal successful sync
+- AlreadyDone: responder already has this content (crash
+  recovery resend)
+- Busy: responder is handling another transaction
+- Mismatch: data has diverged between peers
+- Error: storage or other failure on responder
+
+**Exclusive lock behavior:**
+- Outbound transaction holds lock from read through commit
+- Inbound request while lock held -> Busy response
+- Lock attempt while lock held -> locally busy error
+- Lock is in-memory, free after process restart
+
+**Transaction file lifecycle:**
+- Staged file created before send
+- Staged -> sent transition before network activity
+- Sent file removed after successful commit
+- Sent file removed after Mismatch or Error response
+- Staged file removed on pre-send failure
+
+**Crash recovery (stale transaction files):**
+- Stale staged file (owning PID dead): delete, no resend
+  needed (never reached peer)
+- Stale sent file (owning PID dead): resend to peer. If
+  Committed -> local commit. If AlreadyDone -> local commit.
+  If Mismatch -> report divergence.
+- Recovery runs under the lock
+
+**Initiator error handling by phase:**
+- Failure before transaction file: lock released, error
+  reported, nothing on disk
+- Failure after staging, before send: transaction file removed,
+  lock released
+- Failure after send: transaction file left for crash recovery,
+  lock released
+- Local commit failure after responder committed: divergence
+  (same as Mismatch)
+
+**Collision scenarios (in-memory transport makes these
+deterministic):**
+- Two outbound transactions from the same process: lock
+  prevents the second
+- Inbound request during outbound transaction: lock held,
+  Busy returned
+- Outbound attempt during inbound handling: lock held,
+  locally busy
 
 ### Communications protocol
 
@@ -183,16 +228,65 @@ and transaction coordination together.
 4. Start server-b.
 5. Retry alias creation, verify success.
 
-**Concurrent pipe invocations:**
+**Concurrent pipe invocations (same server):**
 1. Start two pipe subcommand processes simultaneously on
    server-a.
 2. One should succeed, the other should get a pidlock
    contention error (temporary failure, Postfix retries later).
 
+**Simultaneous initiation (both servers):**
+1. From a healthy two-instance state, trigger alias creation
+   on A and B at the same time.
+2. Each server tries to send to the other. One succeeds, the
+   other gets a Busy response.
+3. The Busy side reports a temporary failure (Postfix retries).
+4. Retry the failed side. Verify success.
+5. Both aliases exist on both servers.
+
 **Alias file divergence:**
 1. Manually edit one server's alias file to create a mismatch.
 2. Attempt alias creation.
 3. Verify exit code 69 (EX_UNAVAILABLE) indicating divergence.
+
+**Inbound request during outbound transaction:**
+1. Start an alias creation on A (which will send to B).
+2. While that transaction is in flight, trigger a creation on
+   B (which tries to send to A).
+3. A's daemon is holding the lock for the outbound transaction,
+   so B's request to A gets a Busy response.
+4. A's transaction completes successfully.
+5. B retries and succeeds.
+
+**Crash recovery -- sent file:**
+1. Create a stale sent transaction file in server-a's
+   VAR_LIB_DIR (simulating a crash after sending to B but
+   before local commit).
+2. Start server-a's daemon.
+3. Daemon detects the stale sent file, resends to B.
+4. B responds AlreadyDone (it already committed on the
+   original request).
+5. A commits locally. Both servers are consistent.
+
+**Crash recovery -- staged file:**
+1. Create a stale staged transaction file (simulating a crash
+   before sending).
+2. Start the daemon.
+3. Daemon detects the stale staged file and deletes it (never
+   reached the peer, safe to discard).
+
+**Multiple aliases in sequence:**
+1. Create 5 aliases on A, one at a time.
+2. Verify all 5 appear on B, in order.
+3. Verify alias file fingerprints match on both servers.
+4. Verify postalias was called 5 times on each server (check
+   mock_commands.log).
+
+**Rapid sequential requests:**
+1. Send alias creation requests to A in quick succession
+   (simulating multiple users or Postfix retries).
+2. Most succeed; some may get Busy. None should produce
+   corrupt state.
+3. After all complete, alias files are consistent.
 
 
 ## Installation Tests
