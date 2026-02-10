@@ -153,6 +153,72 @@ deterministic):**
 - Outbound attempt during inbound handling: lock held,
   locally busy
 
+### mTLS security
+
+We claim strong security via mutual TLS with pinned self-signed
+certificates. The TLS layer must be tested, not just assumed
+correct. Using in-memory or localhost connections with test
+certificates:
+
+- Valid pinned certificates on both sides -> connection succeeds
+- Peer presents a certificate we haven't pinned -> rejected
+- Peer presents no client certificate -> rejected
+- Our server.key doesn't match our server.crt -> startup failure
+- Expired certificate -> depends on validation policy (document
+  and test whichever we choose)
+- Self-signed CA cert (not the specific pinned cert) -> rejected
+
+### Certificate file watching
+
+The mtls-certificates.md spec defines detailed polling behavior.
+Test with real files in a temp directory:
+
+- Missing peer.crt at startup -> degraded mode, 5s poll interval
+- peer.crt appears -> detected within one poll, go healthy,
+  switch to 30s poll
+- peer.crt removed while healthy -> old config stays active
+  (never-downgrade rule)
+- peer.crt replaced via rm-then-mv -> brief absence doesn't
+  downgrade, new cert picked up
+- server.key and server.crt replaced -> detected and reloaded
+- Corrupted certificate file -> old config stays active
+- All three files replaced simultaneously -> reloaded as a set
+
+### Pipe subcommand exit codes
+
+Postfix relies on specific exit codes to decide bounce vs. defer
+vs. silent drop. Each code path needs a dedicated test:
+
+- Exit 0: unauthenticated message (empty SASL user), silently
+  dropped
+- Exit 65 (EX_DATAERR): bad e-mail format, alias already exists
+- Exit 69 (EX_UNAVAILABLE): alias files have diverged between
+  peers
+- Exit 75 (EX_TEMPFAIL): peer unreachable, sync busy
+- Exit 77 (EX_NOPERM): user not authorized
+- Exit 70 (EX_SOFTWARE): internal error
+
+Getting one wrong means lost mail or backscatter spam.
+
+### Storage write rollback
+
+application.md specifies that if postalias fails after writing
+the alias file, the write is rolled back (previous file
+restored). Test:
+
+- postalias succeeds -> new alias file and .db in place
+- postalias fails (mock returns non-zero) -> previous alias file
+  restored, error reported
+- Write to temp file fails (e.g., disk full simulation via
+  permissions) -> original file untouched
+
+### CLI authorization
+
+The new-alias subcommand checks group membership. Test:
+
+- User in the alias_sync group -> allowed
+- User not in the group -> rejected (exit 1)
+
 ### Communications protocol
 
 Message encoding and decoding:
@@ -195,6 +261,16 @@ pointing to a temporary directory. Mock commands are on PATH.
 - With all files present: reports ok.
 - With peer.crt missing: reports degraded.
 - With config missing: reports error.
+
+**Daemon lifecycle:**
+- Daemon creates PID file on startup, removes it on clean
+  shutdown.
+- Starting a second daemon while one is running -> fails
+  (PID file conflict).
+- SIGTERM -> graceful shutdown (finish any in-progress
+  transaction, then exit).
+- Stale PID file from a dead process -> daemon starts
+  successfully (detects PID is not alive).
 
 ### Two-instance tests
 
