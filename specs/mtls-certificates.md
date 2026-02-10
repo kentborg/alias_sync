@@ -65,8 +65,9 @@ Notes:
   matching the CN can be added with
   `-addext "subjectAltName=DNS:alias-sync-server-a"`.
 
-TODO: The CN is for human consumption, does that mean it can have
-spaces and punctuation? If so, change the example to make that clear.
+The CN is a free-form string (spaces and punctuation are legal),
+but a simple hostname-style label is conventional and easiest to
+type in the openssl command without quoting.
 
 
 ## File Layout
