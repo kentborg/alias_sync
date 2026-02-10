@@ -1,0 +1,103 @@
+# Implementation Order
+
+A living document tracking what gets built when and why. The
+early steps are concrete; later steps get hazier and will sharpen
+as we go. Entries are updated as work progresses.
+
+
+## Phase 1: Standalone Libraries
+
+These three library crates have no dependencies on each other.
+They can be built in any order. Each is fully testable in
+isolation.
+
+Phase 2 can be started while phase 1 is still in progress, and maybe
+should be to put some reality on this project. And to get into .deb as
+soon as possible so we can start running in a real-ish environment as
+soon as possible..
+
+
+### 1. alias-file crate
+
+Parsing, writing, canonicalization, fingerprinting of the alias
+file format. Metadata serialization. Implements the storage trait
+from sync-protocol (or defines its interface to be wired later).
+
+Why first: it's pure data manipulation, the simplest to get
+right, and it gives us real data to feed into sync protocol
+tests.
+
+### 2. sync-protocol crate
+
+Transport and storage traits. The full protocol: initiator flow,
+responder logic, transaction state, crash recovery, collision
+handling. All tested with in-memory transport and mock (or real
+alias-file) storage.
+
+Why early: it's the hardest distributed systems logic. Thorough
+isolated testing here prevents the worst class of bugs.
+
+### 3. communications crate
+
+mTLS transport implementing the transport trait from
+sync-protocol. Accepts certificate material as parameters.
+Tested on localhost with self-signed certs.
+
+Can be built any time before the daemon needs it.
+
+
+## Phase 2: Skeleton Binary and Packaging
+
+### 4. Constants module + stub CLI
+
+Compile-time constants (paths, timeouts, addresses). Clap
+subcommand structure. The setup subcommand with enough
+implementation to create directories, generate certificates,
+write config, create the alias file, and call postalias.
+
+### 5. mock_commands binary
+
+The multi-call mock binary and debug filesystem symlinks.
+Needed before the .deb can be tested.
+
+### 6. .deb packaging
+
+The installation module (postinst/prerm/postrm logic in Rust),
+the thin shell wrappers, the systemd service file, cargo-deb
+configuration. Exercise the full install/upgrade/purge lifecycle
+with dpkg --root and mock commands.
+
+Why early: installation is hard to get right. Exercising it
+continuously from this point forward means each new feature is
+tested in a realistic installed environment.
+
+### 7. Runtime config
+
+Config.toml loading, path resolution via --base-path, debug
+build safety. Now testable in the installed environment from
+the previous step.
+
+
+## Phase 3: Application Wiring
+
+This is where the picture gets hazier. The general shape:
+
+- Postfix module (calling postconf/postalias/sendmail, Postfix
+  configuration guidance)
+- E-mail format module (parsing requests, composing replies)
+- E-mail authentication module (SASL validation)
+- Certificate watching module (file polling, reload decisions)
+- Application module tying everything together
+- Real implementations of pipe, new-alias, daemon, status
+  subcommands
+
+The order within this phase depends on what we learn during
+phases 1 and 2. The two-instance integration tests (two daemons
+on localhost with real mTLS and real sync) are the capstone --
+they exercise the full stack.
+
+
+## Not Yet Scheduled
+
+- Cross-compilation toolchain (arm64 for Raspberry Pi 4)
+- Production deployment to the two mail servers
