@@ -73,8 +73,7 @@ The special alias address (in `/etc/aliases` or equivalent) routes to
 this transport.
 
 Notes:
-- `user=alias_sync` -- the Unix user the program runs as (TBD, see
-  project-overview.md on special user).
+- `user=alias_sync` -- the Unix user the program runs as.
 - `flags=F` -- prepend a "From " line (standard for pipe delivery).
 - `${sender}` -- the envelope sender, useful for logging.
 - `${recipient}` -- the envelope recipient (the special alias

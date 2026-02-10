@@ -124,9 +124,6 @@ entries to this table.
 These are not configured anywhere. They come from the context of each
 invocation.
 
-TODO: Do we have any examples of these?
-
-
 ### Postfix Pipe Arguments
 
 When invoked by Postfix to handle an alias-creation e-mail, the
@@ -201,8 +198,3 @@ The values that differ between servers:
 Everything else (constants, cert paths) should be identical on both
 servers.
 
-
-IMPLEMENT: Some of the contents of this file are what is not a
-configuration and why. We should affirmatively put that material where
-it does belong, but once those places better exist. It is good to have
-that material here for now.

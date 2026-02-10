@@ -434,9 +434,6 @@ case "$1" in
 esac
 ```
 
-TODO: Confirm whether `deluser --system` also removes the primary
-group, or whether a separate `delgroup` call is needed.
-
 
 ## Postfix Configuration Guidance
 
