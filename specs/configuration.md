@@ -31,14 +31,6 @@ listen_port = 8001
 peer_address = "other.example.com:8001"
 ```
 
-### Future Additions
-
-- **Peer identity**: Some form of expected peer certificate identity
-  (CN, fingerprint, etc.) may be added once the mTLS design is
-  finalized. TBD.
-
-TODO: Reconcile this with "mTLS Certificates" section.
-
 
 ## Fixed Paths (Constants)
 
@@ -95,10 +87,10 @@ simple.
 
 ### Retry and Backoff
 
-| Constant               | Default   | Description                                    |
-|------------------------|-----------|------------------------------------------------|
-| initial retry interval | TBD       | First retry delay for stale sent files         |
-| max retry interval     | 5 minutes | Maximum backoff interval (decays toward this)  |
+| Constant               | Default    | Description                                   |
+|------------------------|------------|-----------------------------------------------|
+| initial retry interval | 20-seconds | First retry delay for stale sent files        |
+| max retry interval     | 5 minutes  | Maximum backoff interval (decays toward this) |
 
 
 ### Admin Notification

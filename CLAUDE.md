@@ -10,6 +10,9 @@ geographically separated mail servers running Postfix and
 Dovecot. Users can create new aliases on-the-fly by sending specially
 formatted e-mails.
 
+Note the human spells it "e-mail" to reflect how everyone pronounces
+the word.
+
 ### Key Constraints
 
 - **Dual-server architecture**: Both servers must be up and

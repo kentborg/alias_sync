@@ -67,20 +67,21 @@ distinguishable in the shared log file. In production with
 
 ## Log Levels
 
-| Level | Usage                                                          |
-|-------|----------------------------------------------------------------|
-| error | Irrecoverable failures: can't reach peer, hash mismatch,      |
-|       | corrupt files. Things that need admin attention.               |
-| warn  | Recoverable problems: retrying a connection, stale PID file    |
-|       | found, transaction collision ("try again").                    |
-| info  | Normal operations: alias created, sync completed, daemon       |
-|       | started/stopped. The default level.                            |
-| debug | Detailed operational info: transaction IDs, hash values,       |
-|       | file contents being sent. For troubleshooting.                 |
-| trace | Not used initially. Reserved for very verbose diagnostics.     |
+| Level | Usage                                                       |
+|-------|-------------------------------------------------------------|
+| error | Irrecoverable failures: can't reach peer, hash mismatch,    |
+|       | corrupt files. Things that need admin attention.            |
+| warn  | Recoverable problems: retrying a connection, stale PID file |
+|       | found, transaction collision ("try again").                 |
+| info  | Normal operations: alias created, sync completed, daemon    |
+|       | started/stopped. The default level.                         |
+| debug | Detailed operational info: transaction IDs, hash values,    |
+|       | file contents being sent. For troubleshooting.              |
+| trace | Not used initially. Reserved for very verbose diagnostics.  |
 
-The default level is `info`. The mechanism for changing the level at
-runtime (e.g., via a CLI flag or signal) is TBD.
+The default level is `info`, but can be overridden in the config
+file. Log level can be changed in a running system by changing the
+config setting and restarting of the daemon.
 
 
 ## Message Content

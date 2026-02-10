@@ -73,9 +73,8 @@ format.
 
 ## Extensibility
 
-Future fields may be added after a second ` — ` separator, though the
-format after that second separator is TBD. For now, only date and
-description are used.
+Future fields may be added after a second ` — ` separator, though this
+is reserved, for now, only date and description are used.
 
 
 ## Postfix Integration
@@ -120,16 +119,19 @@ output for hash comparison.
 - **No trailing whitespace** on any line
 - **Spaces only** - no tabs
 
+
 ### Metadata Line Rules
 
 - Standard format: `# YYYY-MM-DD — description`
 - Not whitespace-normalized (description is user content)
+
 
 ### Legacy Aliases
 
 Alias lines without our metadata (`LegacyAlias` entries) are
 normalized like any other alias line. Only the alias name and targets
 are preserved; formatting is not.
+
 
 ### Other Content
 
@@ -189,10 +191,10 @@ pub struct AliasEntry {
   aliases but lack metadata (legacy or hand-added entries)
 - The right-hand side can be a comma-separated list of targets
 
-### Line Length Limits
 
-Lines are limited to TBD UTF-8 characters (not bytes). We never write
-lines longer than this. On read, lines exceeding the limit are
-truncated with a warning. Non-conforming content is preserved
-verbatim, but with a generous 5k UTF-8 character limit per line to
+### Limits
+
+Comments are truncated with a warning beyond 5k UTF-8 characters, to
 prevent unbounded memory use.
+
+Aliases follow rules for e-mail addresses and will error if violated.
