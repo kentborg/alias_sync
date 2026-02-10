@@ -713,5 +713,6 @@ and **cli.md** have been updated to reflect this.
   (binary in `/usr/local/sbin/`) and warn about it?
 - Transaction file glob patterns (`*.staged`, `*.sent`): confirm
   these match the actual file extensions used in sync-protocol.md.
-- `dpkg --root` requires root (or fakeroot). Determine whether
-  `just test-deb` should use `sudo` or `fakeroot`.
+- `just test-deb` uses `sudo dpkg --root=...` (not `fakeroot`).
+  `dpkg --root` needs root for its internal operations;
+  `fakeroot` is for building packages, not installing them.
