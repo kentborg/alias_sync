@@ -459,6 +459,14 @@ Please make these changes now, in another terminal.
 Press Enter when done (or 's' to skip):
 ```
 
+Before printing step 5, the postinst checks that the
+`makealias_address` constant (`makeaddress`) does not conflict
+with an existing Unix username (`getent passwd makeaddress`) or
+an existing alias in any file listed by `postconf -h alias_maps`.
+If a conflict is found, the postinst prints a warning explaining
+the conflict and advises the administrator to resolve it before
+proceeding.
+
 Items 1-3 use `postconf -h` to show current values. If a
 setting already contains `auto_aliases` (e.g., reinstall after
 remove-without-purge), that item is skipped with a note that it

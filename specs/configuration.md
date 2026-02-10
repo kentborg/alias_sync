@@ -95,6 +95,23 @@ simple.
 | max retry interval     | 5 minutes  | Maximum backoff interval (decays toward this) |
 
 
+### Special Address
+
+| Constant             | Default        | Description                                     |
+|----------------------|----------------|-------------------------------------------------|
+| `makealias_address`  | `makeaddress`  | Local part of the alias-creation e-mail address |
+
+This is the local part only (e.g., `makeaddress`); the domain comes
+from Postfix at runtime via `--recipient`. The installer uses this
+constant when guiding the administrator through Postfix transport
+setup and checks it against existing aliases and Unix usernames
+to prevent conflicts. Tests use it to construct realistic
+`--recipient` values.
+
+Future verbs (`deleteaddress`, `listaddresses`, etc.) will add
+entries to this table.
+
+
 ### Admin Notification
 
 | Constant        | Default      | Description                                   |

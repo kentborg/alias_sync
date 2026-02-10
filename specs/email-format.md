@@ -9,8 +9,10 @@ in seconds.
 
 ## Format
 
-- **To**: `makeaddress` (or whatever the special address is
-  configured to be)  TODO: Add this to the config.
+- **To**: `makeaddress@<domain>`. The local part is a compile-time
+  constant (see configuration.md). The domain is whichever domain
+  the user sends to; the program extracts it from `--recipient`
+  for use in the confirmation e-mail.
 - **From**: The authenticated user. The local username (the part
   before `@`) becomes the alias target (the right-hand side of the
   alias line).
