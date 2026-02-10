@@ -112,9 +112,9 @@ binary:
 │   ├── getent     -> <project>/target/debug/mock_commands
 │   ├── chown      -> <project>/target/debug/mock_commands
 │   └── chmod      -> <project>/target/debug/mock_commands
-├── etc/alias_sync/
+├── etc/<PKG_NAME>/
 │   └── ...
-├── var/lib/alias_sync/
+├── var/lib/<PKG_NAME>/
 │   └── ...
 └── var/log/
     └── mock_commands.log
@@ -216,7 +216,7 @@ without altering the console output.
 Invoked as: `sendmail -t` with an e-mail message on stdin.
 
 Behavior: Read stdin to EOF. Write the message to a spool file
-under `{base_path}/var/lib/alias_sync/mock_mail/` with a
+under `{base_path}<VAR_LIB_DIR>/mock_mail/` with a
 timestamped filename. This lets tests and developers inspect
 the actual e-mail the program composed. Silent on console
 (like real sendmail).

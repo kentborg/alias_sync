@@ -23,6 +23,17 @@ and 3 possible on a development machine without Postfix or
 system services.
 
 
+## Naming Convention
+
+The package name originates in Cargo.toml and must never be
+hardcoded. Code blocks below use `<PKG_NAME>` as a placeholder
+where the package name (currently `alias_sync`) appears in test
+expectations, command invocations, and pseudocode. Test code
+must derive the name from `env!("CARGO_PKG_NAME")` or the
+constants module. See also deb-packaging.md "Package Metadata"
+for `<CONFIG_DIR>` and `<VAR_LIB_DIR>`.
+
+
 ## Unit Tests
 
 ### Alias file round-tripping
@@ -217,7 +228,7 @@ restored). Test:
 
 The new-alias subcommand checks group membership. Test:
 
-- User in the alias_sync group -> allowed
+- User in the <PKG_NAME> group -> allowed
 - User not in the group -> rejected (exit 1)
 
 ### Communications protocol
@@ -377,16 +388,16 @@ mock-commands.md).
 1. Build the `.deb` with `cargo deb`.
 2. Install into both debug roots with `dpkg --root=...`.
 3. Verify `mock_commands.log` contains, in order:
-   - `getent passwd alias_sync` (user existence check)
-   - `adduser --system --group ...`
+   - `getent passwd <PKG_NAME>` (user existence check)
+   - `adduser --system --group ... <PKG_NAME>`
    - `postalias` (called by the setup subcommand)
    - `chown` and `chmod` calls for each expected file
    - `postconf -h` queries for Postfix guidance
    - `postmap` for transport file
    - `postfix reload`
    - `systemctl daemon-reload`
-   - `systemctl enable alias_sync`
-   - `systemctl start alias_sync`
+   - `systemctl enable <PKG_NAME>`
+   - `systemctl start <PKG_NAME>`
 4. Verify all expected files exist in the debug root.
 5. Verify config.toml has correct values.
 6. Verify certificates were generated.
@@ -410,7 +421,7 @@ mock-commands.md).
 
 1. Install, then remove and purge.
 2. Verify cleanup: config, certs, alias file, and .db removed.
-3. Verify `deluser --system alias_sync` was called.
+3. Verify `deluser --system <PKG_NAME>` was called.
 4. Verify Postfix cleanup guidance was printed.
 
 
@@ -426,7 +437,7 @@ on the sequence and content of external command calls.
 ### Mock mail spool
 
 The mock `sendmail` writes captured e-mails to files under
-`{base_path}/var/lib/alias_sync/mock_mail/`. Tests read these
+`{base_path}<VAR_LIB_DIR>/mock_mail/`. Tests read these
 files to verify e-mail content: correct recipient, subject,
 body, headers.
 
@@ -469,7 +480,7 @@ struct TestDaemon {
 
 impl TestDaemon {
     fn start(base_path: &Path) -> Result<Self> {
-        // spawn: alias_sync --base-path {path} daemon
+        // spawn: env!("CARGO_PKG_NAME") --base-path {path} daemon
         // wait for readiness
         // return handle
     }
@@ -501,7 +512,7 @@ impl Drop for TestDaemon {
 **Running test actions:** Once both daemons are ready, the
 harness runs pipe or CLI subcommands against them by spawning
 short-lived processes with the appropriate `--base-path`. These
-are normal `Command::new("alias_sync")` calls that complete
+are normal `Command::new(env!("CARGO_PKG_NAME"))` calls that complete
 and return an exit code.
 
 **Timing-sensitive tests:** Some scenarios (simultaneous
