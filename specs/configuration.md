@@ -142,21 +142,19 @@ confirmation e-mail domain were `one-domain.com`, it would be
 
 ### Authorization (Who Can Create Aliases)
 
-TODO: Do we need this? Why not let any e-mail user create an e-mail
-alias? The will need to be capable of sending a sasl e-mail to even
-get this far, don't they?
+There is no application-level authorization list. Authentication
+alone is sufficient:
 
-Controlled by Unix group membership. If the SASL-authenticated user
-is a member of the appropriate group, the request is authorized.
+- **E-mail path**: SASL authentication proves the sender is a real
+  user on the mail system. The remaining constraint is that the new
+  alias must deliver to the authenticated user (see
+  email-authentication.md step 2). Any authenticated user can
+  create aliases for themselves.
 
-Initially, all authenticated users are authorized. The group-based
-restriction is a future refinement. Both servers must have consistent
-group membership.
-
-NOTE: This may need to change. If group membership proves
-insufficient (e.g., if finer-grained control is needed, or if the
-SASL username namespace diverges from Unix usernames), an authorized
-users list in the config file may be required.
+- **CLI path**: The caller has shell access to the mail server and
+  can execute the binary. OS-level file permissions on the alias
+  file and sync lock control who can use the CLI; no additional
+  check is performed by the application.
 
 
 ### Postfix Tools
@@ -183,8 +181,8 @@ The values that differ between servers:
   (but typically the same)
 - `peer_address` -- necessarily different (each points to the other)
 
-Everything else (constants, cert paths, group membership) should be
-identical on both servers.
+Everything else (constants, cert paths) should be identical on both
+servers.
 
 
 IMPLEMENT: Some of the contents of this file are what is not a

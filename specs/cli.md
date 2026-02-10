@@ -108,23 +108,21 @@ kent-carrental: kent
 
 Behavior:
 
-1. Verify authorization (group membership, per configuration.md)
-2. Check for alias conflicts
-3. Run sync protocol to commit on both peers
-4. Report result to terminal
+1. Check for alias conflicts
+2. Run sync protocol to commit on both peers
+3. Report result to terminal
 
-Authorization is based on the caller having appropriate group
-membership on the system. No `--sender` or identity argument is
-needed; the Unix process credentials are sufficient.
+No application-level authorization check is performed. OS-level
+file permissions on the alias file and sync lock control who can
+run the command. No `--sender` or identity argument is needed.
 
-Note: The CLI intentionally has more capability than the pipe
-subcommand. The pipe subcommand restricts users to creating
-aliases that deliver to themselves (the authenticated user). The
-CLI allows creating aliases with any destination, because shell
-access and group membership imply greater trust. The
-implementation should keep the alias-creation logic common but
-make the "recipient must match caller" check specific to the pipe
-path.
+Note: The CLI has more capability than the pipe subcommand. The
+pipe subcommand restricts users to creating aliases that deliver
+to themselves (the authenticated SASL user). The CLI allows
+creating aliases with any destination, because shell access to
+the mail server implies greater trust. The implementation should
+keep the alias-creation logic common but make the "recipient must
+match caller" check specific to the pipe path.
 
 
 ### daemon
@@ -282,7 +280,8 @@ Permanent failures (Postfix bounces the message):
   peers (mismatch). The request itself is valid but the service
   cannot process it until an administrator resolves the
   divergence.
-- `77` (`EX_NOPERM`) -- User not authorized.
+- `77` (`EX_NOPERM`) -- Alias destination does not match
+  authenticated user (pipe path only).
 
 Temporary failures (Postfix defers and retries later):
 
@@ -337,5 +336,5 @@ As the project grows (see application.md "Verbs" and email-format.md
 - `modify-alias` -- change alias properties
 - `list-aliases` -- query existing aliases
 
-These follow the same pattern: parse arguments, check
-authorization, run sync protocol, report results.
+These follow the same pattern: parse arguments, check for
+conflicts, run sync protocol, report results.

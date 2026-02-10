@@ -92,11 +92,7 @@ When invoked, alias_sync checks the following before processing:
    would bounce to the envelope sender, which could be forged on
    mail arriving via port 25.
 
-2. **User is authorized**: The SASL username must be in the list of
-   users permitted to create aliases. Initially this could be a simple
-   list in the config file.
-
-3. **Alias recipient matches user**: The new alias being created
+2. **Alias recipient matches user**: The new alias being created
    should deliver to the authenticated user, not to someone else. A
    user should only be able to create aliases for themselves.
 
@@ -145,9 +141,10 @@ obscurity". (True?)
 - Requires that submission ports (465/587) are configured with SASL
   authentication, which is standard practice.
 - SASL usernames and alias recipients are both Linux usernames on
-  the server, so the authorization check is a straightforward string
-  comparison. If the SASL setup ever changed to use a different
-  namespace (e.g., e-mail addresses), a mapping would be needed.
+  the server, so the "destination matches caller" check is a
+  straightforward string comparison. If the SASL setup ever changed
+  to use a different namespace (e.g., e-mail addresses), a mapping
+  would be needed.
 - This only authenticates the submission. It does not encrypt or sign
   the e-mail content. Content integrity is not a concern here because
   the program is invoked directly by the local Postfix instance with

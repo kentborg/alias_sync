@@ -86,7 +86,6 @@ fixtures to supplement hand-crafted inputs.
 The SASL validation logic is security-critical. Test:
 - Valid SASL user, alias destination matches user -> accept
 - Empty SASL user (unauthenticated) -> silent drop (exit 0)
-- SASL user present but not in authorized list -> reject
 - Alias destination doesn't match SASL user -> reject (the
   new alias must deliver to the authenticated user)
 
@@ -207,7 +206,7 @@ vs. silent drop. Each code path needs a dedicated test:
 - Exit 69 (EX_UNAVAILABLE): alias files have diverged between
   peers
 - Exit 75 (EX_TEMPFAIL): peer unreachable, sync busy
-- Exit 77 (EX_NOPERM): user not authorized
+- Exit 77 (EX_NOPERM): alias destination doesn't match SASL user
 - Exit 70 (EX_SOFTWARE): internal error
 
 Getting one wrong means lost mail or backscatter spam.
@@ -224,12 +223,12 @@ restored). Test:
 - Write to temp file fails (e.g., disk full simulation via
   permissions) -> original file untouched
 
-### CLI authorization
+### CLI access
 
-The new-alias subcommand checks group membership. Test:
-
-- User in the <PKG_NAME> group -> allowed
-- User not in the group -> rejected (exit 1)
+The new-alias subcommand has no application-level authorization
+check. OS-level file permissions on the alias file and sync lock
+control access. No specific test is needed; permission errors
+surface as normal I/O failures.
 
 ### Communications protocol
 
