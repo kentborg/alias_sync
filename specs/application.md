@@ -341,9 +341,11 @@ is lightweight -- just a timer set and cancelled.
 
 ## Code Examples
 
-TODO: These examples need explanatory text saying what they are.
-
-How the layers connect, in Rust-like pseudocode.
+Rust-like pseudocode showing how the application layer connects
+to the generic sync module. The sync module defines a storage
+trait; the application implements it for alias files. The sync
+engine then handles the protocol while the application provides
+a prepare callback and triggers the process.
 
 ### The storage trait (defined by sync module, generic)
 
