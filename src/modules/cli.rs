@@ -9,7 +9,8 @@ use clap::{Parser, Subcommand};
 #[command(author, version, about)]
 pub struct Cli {
     /// Base path for all file and directory locations (default: /)
-    #[arg(short = 'b', long, default_value = "/")]
+    // env value must match constants::BASE_PATH_ENV
+    #[arg(short = 'b', long, default_value = "/", env = "ALIAS_SYNC_BASE_PATH")]
     pub base_path: PathBuf,
 
     #[command(subcommand)]

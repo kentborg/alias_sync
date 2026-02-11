@@ -40,7 +40,7 @@ log = "0.4"
 syslog = "7"
 
 # CLI
-clap = { version = "4", features = ["derive"] }
+clap = { version = "4", features = ["derive", "env"] }
 
 # Misc
 tempfile = "3"

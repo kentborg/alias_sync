@@ -39,35 +39,32 @@ fn main() -> Result<()> {
         std::process::exit(1);
     }
 
+    // Setup runs before the config file exists; handle it separately.
+    if matches!(cli.command, Command::Setup { .. }) {
+        eprintln!("setup subcommand not yet implemented");
+        std::process::exit(1);
+    }
+
+    // Load and validate configuration (all subcommands except setup).
+    let config = Config::load(&cli.base_path)?;
+    if let Err(errors) = config.validate() {
+        eprintln!("Configuration validation failed:");
+        for error in &errors {
+            eprintln!("  - {}", error);
+        }
+        std::process::exit(1);
+    }
+
     match cli.command {
-        Command::Pipe {
-            sasl_user: _,
-            sender: _,
-            recipient: _,
-        } => {
+        Command::Pipe { .. } => {
             eprintln!("pipe subcommand not yet implemented");
             std::process::exit(1);
         }
-        Command::NewAlias {
-            alias: _,
-            destination: _,
-            description: _,
-        } => {
+        Command::NewAlias { .. } => {
             eprintln!("new-alias subcommand not yet implemented");
             std::process::exit(1);
         }
         Command::Daemon => {
-            // Load and validate configuration
-            let config = Config::load(&cli.base_path)?;
-            if let Err(errors) = config.validate() {
-                eprintln!("Configuration validation failed:");
-                for error in &errors {
-                    eprintln!("  - {}", error);
-                }
-                eprintln!();
-                std::process::exit(1);
-            }
-
             println!("Configuration loaded successfully.");
             println!("  Listen port: {}", config.listen_port);
             println!("  Peer address: {}", config.peer_address);
@@ -77,16 +74,10 @@ fn main() -> Result<()> {
             eprintln!("daemon not yet implemented");
             std::process::exit(1);
         }
-        Command::Setup {
-            listen_port: _,
-            peer_address: _,
-        } => {
-            eprintln!("setup subcommand not yet implemented");
-            std::process::exit(1);
-        }
         Command::Status => {
             eprintln!("status subcommand not yet implemented");
             std::process::exit(1);
         }
+        Command::Setup { .. } => unreachable!("handled above"),
     }
 }

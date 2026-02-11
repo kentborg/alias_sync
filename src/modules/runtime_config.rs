@@ -36,6 +36,8 @@ impl std::fmt::Display for ConfigError {
     }
 }
 
+impl std::error::Error for ConfigError {}
+
 impl Config {
     /// Load configuration from the config file under base_path.
     ///
@@ -107,34 +109,51 @@ impl Config {
     pub fn validate(&self) -> Result<(), Vec<ConfigError>> {
         let mut errors = Vec::new();
 
-        // Config directory must exist and be readable
+        // Config directory must exist and be readable.
         let config_dir = self.config_dir();
         if !config_dir.exists() {
             errors.push(ConfigError {
-                path: config_dir.clone(),
+                path: config_dir,
                 message: "Directory does not exist".to_string(),
             });
         } else if !config_dir.is_dir() {
             errors.push(ConfigError {
-                path: config_dir.clone(),
+                path: config_dir,
                 message: "Path exists but is not a directory".to_string(),
             });
+        } else {
+            if let Err(e) = fs::read_dir(&config_dir) {
+                errors.push(ConfigError {
+                    path: config_dir.clone(),
+                    message: format!("Directory is not readable: {e}"),
+                });
+            }
+            // Config file: load() already parsed it, but confirm it is
+            // still present so the report covers every required path.
+            let config_file = config_dir.join("config.toml");
+            if let Err(e) = fs::File::open(&config_file) {
+                errors.push(ConfigError {
+                    path: config_file,
+                    message: format!("Config file not accessible: {e}"),
+                });
+            }
         }
 
-        // Var/lib directory must exist and be writable
+        // Var/lib directory must exist and be writable.
         let var_lib_dir = self.var_lib_dir();
         if !var_lib_dir.exists() {
             errors.push(ConfigError {
-                path: var_lib_dir.clone(),
+                path: var_lib_dir,
                 message: "Directory does not exist".to_string(),
             });
         } else if !var_lib_dir.is_dir() {
             errors.push(ConfigError {
-                path: var_lib_dir.clone(),
+                path: var_lib_dir,
                 message: "Path exists but is not a directory".to_string(),
             });
         } else {
-            // Check writable by attempting to create a temp file
+            // Probe writability by creating and removing a temp file.
+            // A stray .write_test is harmless if the process is killed mid-check.
             let test_file = var_lib_dir.join(".write_test");
             match fs::write(&test_file, b"test") {
                 Ok(()) => {
@@ -142,24 +161,25 @@ impl Config {
                 }
                 Err(_) => {
                     errors.push(ConfigError {
-                        path: var_lib_dir.clone(),
+                        path: var_lib_dir,
                         message: "Directory is not writable".to_string(),
                     });
                 }
             }
         }
 
-        // Parent directory of PID file must exist and be writable
+        // Parent directory of PID file must exist and be writable.
         let pid_file = self.server_pid_file();
         if let Some(parent) = pid_file.parent() {
+            let parent_buf = parent.to_path_buf();
             if !parent.exists() {
                 errors.push(ConfigError {
-                    path: parent.to_path_buf(),
+                    path: parent_buf,
                     message: "PID file parent directory does not exist".to_string(),
                 });
             } else if !parent.is_dir() {
                 errors.push(ConfigError {
-                    path: parent.to_path_buf(),
+                    path: parent_buf,
                     message: "PID file parent path is not a directory".to_string(),
                 });
             } else {
@@ -170,7 +190,7 @@ impl Config {
                     }
                     Err(_) => {
                         errors.push(ConfigError {
-                            path: parent.to_path_buf(),
+                            path: parent_buf,
                             message: "PID file parent directory is not writable".to_string(),
                         });
                     }
@@ -178,12 +198,14 @@ impl Config {
             }
         }
 
+        // TODO: Check mTLS key files when mTLS is implemented.
+
         if errors.is_empty() {
             Ok(())
         } else {
             Err(errors)
         }
-    } // IMPLEMENT: Need to add other checks as we implement more, such as mTLS.
+    }
 }
 
 #[cfg(test)]
