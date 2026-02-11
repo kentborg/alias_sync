@@ -5,7 +5,9 @@ use crate::error::SyncError;
 use crate::traits::{SyncLock, SyncStorage, TransactionStore, Transport};
 use crate::types::{RecoveryAction, SyncOutcome, SyncRequest, SyncResponse, TransactionState};
 
-impl<S: SyncStorage, J: TransactionStore, L: SyncLock> SyncEngine<S, J, L> {
+impl<S: SyncStorage, J: TransactionStore<S::Data, S::Fingerprint>, L: SyncLock>
+    SyncEngine<S, J, L>
+{
     /// Recover all stale transactions.
     ///
     /// Called by the initiator under the lock before starting a new transaction.
@@ -140,7 +142,7 @@ mod tests {
 
         // Manually create a staged transaction.
         let record = TransactionRecord {
-            id: "stale-staged".into(),
+            id: "stale-staged".to_string(),
             state: TransactionState::Staged,
             expected_fingerprint: fingerprint(b"data"),
             new_content: b"new".to_vec(),
@@ -161,7 +163,7 @@ mod tests {
         let transport = MockTransport::responding_with(SyncResponse::Committed);
 
         let record = TransactionRecord {
-            id: "stale-sent".into(),
+            id: "stale-sent".to_string(),
             state: TransactionState::Sent,
             expected_fingerprint: fingerprint(b"old data"),
             new_content: b"new data".to_vec(),
@@ -188,7 +190,7 @@ mod tests {
         let transport = MockTransport::responding_with(SyncResponse::AlreadyDone);
 
         let record = TransactionRecord {
-            id: "stale-sent-2".into(),
+            id: "stale-sent-2".to_string(),
             state: TransactionState::Sent,
             expected_fingerprint: fingerprint(b"old data"),
             new_content: b"new data".to_vec(),
@@ -213,7 +215,7 @@ mod tests {
         let transport = MockTransport::responding_with(SyncResponse::Busy);
 
         let record = TransactionRecord {
-            id: "stale-busy".into(),
+            id: "stale-busy".to_string(),
             state: TransactionState::Sent,
             expected_fingerprint: fingerprint(b"data"),
             new_content: b"new".to_vec(),

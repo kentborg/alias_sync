@@ -6,7 +6,9 @@ use crate::error::{BoxError, SyncError};
 use crate::traits::{SyncLock, SyncStorage, TransactionStore, Transport};
 use crate::types::{SyncOutcome, SyncRequest, SyncResponse, TransactionRecord, TransactionState};
 
-impl<S: SyncStorage, J: TransactionStore, L: SyncLock> SyncEngine<S, J, L> {
+impl<S: SyncStorage, J: TransactionStore<S::Data, S::Fingerprint>, L: SyncLock>
+    SyncEngine<S, J, L>
+{
     /// Initiate a sync operation with the peer.
     ///
     /// `prepare` is called under the lock with the current data.
@@ -28,7 +30,7 @@ impl<S: SyncStorage, J: TransactionStore, L: SyncLock> SyncEngine<S, J, L> {
     pub fn initiate(
         &self,
         transport: &dyn Transport,
-        prepare: impl FnOnce(&[u8]) -> Result<Vec<u8>, BoxError>,
+        prepare: impl FnOnce(&S::Data) -> Result<S::Data, BoxError>,
     ) -> Result<SyncOutcome, SyncError> {
         // Step 1: Acquire lock.
         let _guard = self
@@ -128,7 +130,7 @@ impl<S: SyncStorage, J: TransactionStore, L: SyncLock> SyncEngine<S, J, L> {
     pub(crate) fn send_request(
         &self,
         transport: &dyn Transport,
-        request: &SyncRequest,
+        request: &SyncRequest<S::Data, S::Fingerprint>,
     ) -> Result<SyncResponse, SyncError> {
         let request_bytes = codec::encode_request(request)?;
         let response_bytes = transport

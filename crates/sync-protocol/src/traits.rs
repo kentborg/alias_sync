@@ -1,5 +1,8 @@
 //! Traits that other crates implement to plug into the sync protocol.
 
+use serde::{Serialize, de::DeserializeOwned};
+use std::fmt::Debug;
+
 use crate::error::BoxError;
 use crate::types::TransactionRecord;
 
@@ -16,30 +19,38 @@ pub trait Transport {
 ///
 /// The binary crate wraps alias-file to implement this.
 pub trait SyncStorage {
-    /// Read the current data in canonical form.
-    fn read(&self) -> Result<Vec<u8>, BoxError>;
+    /// Opaque data type. The protocol passes it around without interpretation.
+    type Data: Clone + Eq + Debug + Serialize + DeserializeOwned;
 
-    /// Compute a fingerprint of the given data.
+    /// Opaque fingerprint type, comparable for equality.
     ///
     /// Same data must always produce the same fingerprint.
-    fn fingerprint(&self, data: &[u8]) -> Result<String, BoxError>;
+    type Fingerprint: Clone + Eq + Debug + Serialize + DeserializeOwned;
+
+    /// Read the current data in canonical form.
+    fn read(&self) -> Result<Self::Data, BoxError>;
+
+    /// Compute a fingerprint of the given data.
+    fn fingerprint(&self, data: &Self::Data) -> Result<Self::Fingerprint, BoxError>;
 
     /// Replace the current data and perform any post-write actions.
-    fn write(&self, data: &[u8]) -> Result<(), BoxError>;
+    fn write(&self, data: &Self::Data) -> Result<(), BoxError>;
 }
 
 /// Persistent storage for transaction records (crash recovery).
 ///
 /// The binary crate implements this with files on disk.
-pub trait TransactionStore {
+/// Generic over the data type `D` and fingerprint type `F` used by
+/// the storage layer.
+pub trait TransactionStore<D, F> {
     /// Persist a new transaction in Staged state.
-    fn persist_staged(&self, record: &TransactionRecord) -> Result<(), BoxError>;
+    fn persist_staged(&self, record: &TransactionRecord<D, F>) -> Result<(), BoxError>;
 
     /// Transition a transaction from Staged to Sent.
     fn mark_sent(&self, id: &str) -> Result<(), BoxError>;
 
     /// Load a transaction by ID.
-    fn load(&self, id: &str) -> Result<Option<TransactionRecord>, BoxError>;
+    fn load(&self, id: &str) -> Result<Option<TransactionRecord<D, F>>, BoxError>;
 
     /// Delete a transaction record.
     fn delete(&self, id: &str) -> Result<(), BoxError>;

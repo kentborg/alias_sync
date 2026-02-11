@@ -23,13 +23,15 @@ pub use types::{
 /// Generic over storage, transaction store, and lock implementations.
 /// Transport is passed by reference to individual operations rather than
 /// owned, because the responder path (inbound) does not use transport.
-pub struct SyncEngine<S: SyncStorage, J: TransactionStore, L: SyncLock> {
+pub struct SyncEngine<S: SyncStorage, J: TransactionStore<S::Data, S::Fingerprint>, L: SyncLock> {
     pub(crate) storage: S,
     pub(crate) txn_store: J,
     pub(crate) lock: L,
 }
 
-impl<S: SyncStorage, J: TransactionStore, L: SyncLock> SyncEngine<S, J, L> {
+impl<S: SyncStorage, J: TransactionStore<S::Data, S::Fingerprint>, L: SyncLock>
+    SyncEngine<S, J, L>
+{
     /// Create a new sync engine with the given dependencies.
     pub fn new(storage: S, txn_store: J, lock: L) -> Self {
         Self {
@@ -80,6 +82,9 @@ pub(crate) mod test_support {
     }
 
     impl SyncStorage for MockStorage {
+        type Data = Vec<u8>;
+        type Fingerprint = String;
+
         fn read(&self) -> Result<Vec<u8>, BoxError> {
             if *self.fail_read.borrow() {
                 return Err("mock read failure".into());
@@ -87,17 +92,17 @@ pub(crate) mod test_support {
             Ok(self.data.borrow().clone())
         }
 
-        fn fingerprint(&self, data: &[u8]) -> Result<String, BoxError> {
+        fn fingerprint(&self, data: &Vec<u8>) -> Result<String, BoxError> {
             use sha2::{Digest, Sha256};
             let hash = Sha256::digest(data);
             Ok(format!("{hash:x}"))
         }
 
-        fn write(&self, data: &[u8]) -> Result<(), BoxError> {
+        fn write(&self, data: &Vec<u8>) -> Result<(), BoxError> {
             if *self.fail_write.borrow() {
                 return Err("mock write failure".into());
             }
-            *self.data.borrow_mut() = data.to_vec();
+            *self.data.borrow_mut() = data.clone();
             Ok(())
         }
     }
@@ -138,7 +143,7 @@ pub(crate) mod test_support {
 
     /// Mock transaction store backed by an in-memory HashMap.
     pub struct MockTransactionStore {
-        records: RefCell<HashMap<String, TransactionRecord>>,
+        records: RefCell<HashMap<String, TransactionRecord<Vec<u8>, String>>>,
         /// IDs returned by `list_stale()`.
         pub stale_ids: RefCell<Vec<String>>,
         /// If set, persist_staged() will fail.
@@ -171,8 +176,11 @@ pub(crate) mod test_support {
         }
     }
 
-    impl TransactionStore for MockTransactionStore {
-        fn persist_staged(&self, record: &TransactionRecord) -> Result<(), BoxError> {
+    impl TransactionStore<Vec<u8>, String> for MockTransactionStore {
+        fn persist_staged(
+            &self,
+            record: &TransactionRecord<Vec<u8>, String>,
+        ) -> Result<(), BoxError> {
             if *self.fail_persist.borrow() {
                 return Err("mock persist failure".into());
             }
@@ -191,7 +199,7 @@ pub(crate) mod test_support {
             Ok(())
         }
 
-        fn load(&self, id: &str) -> Result<Option<TransactionRecord>, BoxError> {
+        fn load(&self, id: &str) -> Result<Option<TransactionRecord<Vec<u8>, String>>, BoxError> {
             Ok(self.records.borrow().get(id).cloned())
         }
 
@@ -345,7 +353,7 @@ mod integration_tests {
 
         // Plant a stale "sent" transaction in the initiator's store.
         let record = TransactionRecord {
-            id: "crashed-tx".into(),
+            id: "crashed-tx".to_string(),
             state: TransactionState::Sent,
             expected_fingerprint: fingerprint(b"old data"),
             new_content: b"new data".to_vec(),
@@ -381,7 +389,7 @@ mod integration_tests {
 
         // Plant a stale staged transaction (will just be deleted).
         let record = TransactionRecord {
-            id: "old-staged".into(),
+            id: "old-staged".to_string(),
             state: TransactionState::Staged,
             expected_fingerprint: fingerprint(b"ancient"),
             new_content: b"stale content".to_vec(),

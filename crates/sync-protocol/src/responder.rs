@@ -6,12 +6,14 @@ use crate::error::SyncError;
 use crate::traits::{SyncLock, SyncStorage, TransactionStore};
 use crate::types::{SyncRequest, SyncResponse};
 
-impl<S: SyncStorage, J: TransactionStore, L: SyncLock> SyncEngine<S, J, L> {
+impl<S: SyncStorage, J: TransactionStore<S::Data, S::Fingerprint>, L: SyncLock>
+    SyncEngine<S, J, L>
+{
     /// Handle an incoming sync request.
     ///
     /// Acquires the lock, checks fingerprints, and applies the change
     /// if appropriate. Returns a `SyncResponse` for the peer.
-    pub fn handle_request(&self, request: &SyncRequest) -> SyncResponse {
+    pub fn handle_request(&self, request: &SyncRequest<S::Data, S::Fingerprint>) -> SyncResponse {
         // Try to acquire the lock.
         let _guard = match self.lock.try_acquire() {
             Ok(Some(guard)) => guard,

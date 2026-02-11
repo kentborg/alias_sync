@@ -1,15 +1,21 @@
 //! JSON wire encoding and decoding for sync protocol messages.
 
+use serde::{Serialize, de::DeserializeOwned};
+
 use crate::error::SyncError;
 use crate::types::{SyncRequest, SyncResponse};
 
 /// Encode a `SyncRequest` to JSON bytes for transport.
-pub fn encode_request(request: &SyncRequest) -> Result<Vec<u8>, SyncError> {
+pub fn encode_request<D: Serialize, F: Serialize>(
+    request: &SyncRequest<D, F>,
+) -> Result<Vec<u8>, SyncError> {
     serde_json::to_vec(request).map_err(|e| SyncError::Codec(e.to_string()))
 }
 
 /// Decode a `SyncRequest` from JSON bytes received via transport.
-pub fn decode_request(bytes: &[u8]) -> Result<SyncRequest, SyncError> {
+pub fn decode_request<D: DeserializeOwned, F: DeserializeOwned>(
+    bytes: &[u8],
+) -> Result<SyncRequest<D, F>, SyncError> {
     serde_json::from_slice(bytes).map_err(|e| SyncError::Codec(e.to_string()))
 }
 
@@ -31,11 +37,11 @@ mod tests {
     #[test]
     fn request_round_trip() {
         let req = SyncRequest {
-            expected_fingerprint: "abc123".into(),
+            expected_fingerprint: "abc123".to_string(),
             new_content: b"payload".to_vec(),
         };
         let bytes = encode_request(&req).unwrap();
-        let decoded = decode_request(&bytes).unwrap();
+        let decoded: SyncRequest<Vec<u8>, String> = decode_request(&bytes).unwrap();
         assert_eq!(req, decoded);
     }
 
@@ -57,7 +63,7 @@ mod tests {
 
     #[test]
     fn decode_request_invalid_input() {
-        let result = decode_request(b"not json at all");
+        let result = decode_request::<Vec<u8>, String>(b"not json at all");
         assert!(result.is_err());
         let err = result.unwrap_err();
         match &err {

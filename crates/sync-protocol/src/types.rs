@@ -4,11 +4,11 @@ use serde::{Deserialize, Serialize};
 
 /// Request sent from initiator to responder.
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
-pub struct SyncRequest {
+pub struct SyncRequest<D, F> {
     /// Fingerprint of the data the initiator believes both peers currently have.
-    pub expected_fingerprint: String,
+    pub expected_fingerprint: F,
     /// The complete new data to apply.
-    pub new_content: Vec<u8>,
+    pub new_content: D,
 }
 
 /// Response from responder to initiator.
@@ -46,15 +46,15 @@ pub enum TransactionState {
 
 /// A persisted transaction for crash recovery.
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
-pub struct TransactionRecord {
+pub struct TransactionRecord<D, F> {
     /// Unique identifier for this transaction.
     pub id: String,
     /// Current state of the transaction.
     pub state: TransactionState,
     /// Fingerprint of the data before the change.
-    pub expected_fingerprint: String,
+    pub expected_fingerprint: F,
     /// The new data to apply.
-    pub new_content: Vec<u8>,
+    pub new_content: D,
 }
 
 /// Action to take during crash recovery.
@@ -74,11 +74,11 @@ mod tests {
     #[test]
     fn sync_request_round_trip() {
         let req = SyncRequest {
-            expected_fingerprint: "abc123".into(),
+            expected_fingerprint: "abc123".to_string(),
             new_content: b"hello world".to_vec(),
         };
         let json = serde_json::to_string(&req).unwrap();
-        let decoded: SyncRequest = serde_json::from_str(&json).unwrap();
+        let decoded: SyncRequest<Vec<u8>, String> = serde_json::from_str(&json).unwrap();
         assert_eq!(req, decoded);
     }
 
@@ -101,13 +101,13 @@ mod tests {
     #[test]
     fn transaction_record_round_trip() {
         let rec = TransactionRecord {
-            id: "tx-001".into(),
+            id: "tx-001".to_string(),
             state: TransactionState::Staged,
-            expected_fingerprint: "fp-old".into(),
+            expected_fingerprint: "fp-old".to_string(),
             new_content: b"new data".to_vec(),
         };
         let json = serde_json::to_string(&rec).unwrap();
-        let decoded: TransactionRecord = serde_json::from_str(&json).unwrap();
+        let decoded: TransactionRecord<Vec<u8>, String> = serde_json::from_str(&json).unwrap();
         assert_eq!(rec, decoded);
     }
 
