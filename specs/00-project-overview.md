@@ -119,9 +119,9 @@ at other files a bit odd.
 ## Limitation
 
 Though the two servers are redundant and expected to be able to
-operate independently, this feature (at least initially) only
-works when both servers are up and running and can communicate with
-each other.
+operate independently, this feature (at least initially) only works
+when both servers are up and running and can communicate with each
+other.
 
 
 ## Mechanisms
@@ -155,8 +155,7 @@ This program has two external points of attack that need to be secure:
 
   Requests are made on one server which then coordinates with the
   other over a network connection. This is secured via self-signed,
-  mutual TLS certificates. This is as secure as the TLS implementation
-  we use, which is `rustls`.
+  mutual TLS certificates. 
 
 In addition to this expansion of our external attack surface, any
 software is at risk of internal implementation and business logic
@@ -169,7 +168,7 @@ We are mitigating this in the following ways:
   
   There are whole classes of errors that cannot exist in programs the
   Rust compiler is willing to compile. These can be generalized as
-  "memory safety" problems, and they are the prime source of
+  "memory safety" problems, and they are the prime source of security
   vulnerabilities in real systems. We are avoiding them from the
   start.
   
@@ -181,17 +180,17 @@ We are mitigating this in the following ways:
   
 - Choosing dependencies carefully.
 
-  For example, by using `rustls` instead of a Rust wrapper around
-  OpenSSL avoids all the memory safety problems that are certain to
-  exist in the C sources of that package.
+  For example, we are using `rustls` instead of a Rust wrapper around
+  OpenSSL. This avoids all the memory safety problems that are certain
+  to exist in the C sources of that package.
   
   
 - Designing carefully.
 
   A popular meme these days is "move left", in the sense of doing
   things earlier in the development process. But not everything can
-  happen first, *some* things must be deferred, no one ever talks
-  about "move right".
+  happen first, *some* things must be deferred, but no one ever
+  mentions "move right".
   
   In our case we are doing design first (moving it to the left) and
   deferring implementation (moving it to the right) until design and
@@ -209,15 +208,21 @@ We are mitigating this in the following ways:
   This program was created in collaboration with Claude Code, circa
   version 4.6, in early 2026. Claude wrote all the code.
   
-  Note that this is *not* "vibe coding"; the human with long software
+  Note that this is *not* "vibe coding"; a human with long software
   experience designed this program, and was firmly in charge of its
   implementation.
 
-  Very careful specifications are to make it both possible for Claude
-  to write the code, but also to make it so that Claude's
-  participation makes this program more robust instead of less.
+  We are using extensive and careful specifications. This made it
+  possible for Claude to have clear instructions while implementing,
+  but Claude was also key in writing the specifications, in checking
+  against another, from different perspectives, from different Claude
+  contexts (instances), in response to different input from the human.
   
-  More robust is more reliable and better security.
+  Claude is by no means perfect, but the human saw Claude point out
+  real problems and inconsistencies while working on the specs. This
+  LLM was clearly adding rigor to the process.
+  
+  More rogor is more reliable and better security.
 
 
 - Declared an ambitious and possibly silly goal.
@@ -227,13 +232,14 @@ We are mitigating this in the following ways:
   to have it install correctly the very first time it is installed.
   
   We are giving ourselves the chance (and requirement) to run this in
-  an offline, debug mode before deploying in production, but that debug
-  mode also has the same ambition for correctness, including having an
-  install procedure that is as close to production as possible.
+  an offline, debug mode before deploying in production, but that
+  debug mode also has the same ambition for correctness, running
+  correctly the first time, including having an install procedure that
+  is as close to production as possible.
   
   This is a decidedly non-standard requirement, particularly for a
-  non-trivial program (which this is). We are being very careful in
-  our design and implementation.
+  non-trivial program. We are being very careful in our design and
+  implementation.
   
   This is not specifically a security goal, but rather a correctness
   goal. And correctness helps security.
@@ -245,16 +251,17 @@ This program depends on Postfix both as a mechanism for knowing to
 create new aliases (the special e-mail), and as the customer of these
 aliases.
 
+
 ### Aliases
 
 Postfix installations have a default `/etc/aliases` file for
-aliases. We consider this a facility that is outside our control and
-we will not be touching that file. Instead we will have our own
-aliases file, in a directory that we create, that will be in the
-aliases format but will also follow additional conventions to make it
-suitable for automated editing. This file should not be edited
-manually except with care, by someone who is aware of this program and
-its requirements.
+aliases. We consider this a file that is outside our control and we
+will not be touching this file. Instead we will have our own aliases
+file, in a directory that we create. That will be in the aliases
+format but will also follow additional conventions to make it suitable
+for automated editing. This file should not be edited manually except
+with care, by someone who is aware of this program and its
+requirements.
 
 
 ### E-mail Triggered Alias Creation
@@ -278,3 +285,6 @@ creation.
 There is a single executable. It is run as a daemon to implement the
 server, it is invoked by Postfix when a special alias creating e-mail
 arrives, and it is run manually by the administrator to use the CLI.
+
+There are other Rust binaries that help in testing and in
+installation.
