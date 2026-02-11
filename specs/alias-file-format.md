@@ -2,10 +2,12 @@
 
 ## Location
 
-Directory: something like `/var/lib/alias_sync/`, but in code refer to this via `VAR_LIB_DIR`.
+Directory: something like `/var/lib/alias_sync/`, but in code refer to
+this via `VAR_LIB_DIR`.
 
-File: something like `auto_aliases`
-Full path: something like `/var/lib/alias_sync/auto_aliases`, but in code refer to this via `ALIAS_FILE_PATH`.
+File: something like `auto_aliases` Full path: something like
+`/var/lib/alias_sync/auto_aliases`, but in code refer to this via
+`ALIAS_FILE_PATH`.
 
 Same path on both servers.
 
@@ -214,8 +216,19 @@ pub struct AliasEntry {
 
 ### Limits
 
-Comments are truncated with a warning beyond 5k UTF-8 characters, to
-prevent unbounded memory use.
+Comments are truncated with a warning beyond 5k (this needs to be in
+compile time constants) UTF-8 characters, to prevent unbounded memory
+use.
 
 Alias names must be valid per the Alias Name Validation section
 above.
+
+
+## Operations
+
+This file has a format and an in-memory representation. The key
+operations are to be able to read and write legal files, and to error
+on illegal entries (but still read as much of the file as possible).
+
+Also, to the extend we can in Rust, make the internal representation
+incapable of representing illegal data.

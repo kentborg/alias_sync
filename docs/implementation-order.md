@@ -14,7 +14,7 @@ isolation.
 Phase 2 can be started while phase 1 is still in progress, and maybe
 should be to put some reality on this project. And to get into .deb as
 soon as possible so we can start running in a real-ish environment as
-soon as possible..
+soon as possible.
 
 
 ### 1. alias-file crate
