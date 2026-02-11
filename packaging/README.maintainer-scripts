@@ -1,0 +1,24 @@
+Maintainer Scripts for alias-sync
+==================================
+
+The dpkg maintainer scripts (postinst, prerm, postrm) for this package
+are compiled Rust binaries, not shell scripts. dpkg requires only that
+maintainer scripts are executable -- it does not require them to be
+shell scripts.
+
+A single binary target (maintainer_scripts) implements all three
+scripts as a multi-call binary that dispatches on argv[0]. The build
+process copies this binary into packaging/scripts/ as postinst, prerm,
+and postrm before cargo-deb packages them into the control archive.
+
+dpkg stores maintainer scripts independently in /var/lib/dpkg/info/,
+separate from the package's installed files. This means even the postrm
+binary survives package removal and is available during purge.
+
+The Rust source for the maintainer scripts is included in this package
+at /usr/share/doc/alias-sync/source/ so that administrators can review
+what the scripts do before installing.
+
+Source files:
+  - maintainer_scripts.rs  -- the multi-call dispatch binary
+  - installation.rs        -- the installation logic it calls

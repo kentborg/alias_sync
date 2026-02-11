@@ -21,15 +21,15 @@ alias l := lint
 
 # Run the project in development mode (uses server-a)
 dev:
-    cargo run -- --base-path ./data/debug_filesystems/server-a
+    cargo run -- --base-path ./data/debug_filesystems/server-a daemon
 
 # Run test instance A (port 8001, peers with B)
 dev-a:
-    cargo run -- --base-path ./data/debug_filesystems/server-a
+    cargo run -- --base-path ./data/debug_filesystems/server-a daemon
 
 # Run test instance B (port 8002, peers with A)
 dev-b:
-    cargo run -- --base-path ./data/debug_filesystems/server-b
+    cargo run -- --base-path ./data/debug_filesystems/server-b daemon
 
 # Run the project with hot reloading
 watch:
@@ -83,15 +83,15 @@ clean:
 
 # Run all tests
 test:
-    cargo test
+    cargo test --workspace
 
 # Run tests with output
 test-verbose:
-    cargo test -- --nocapture
+    cargo test --workspace -- --nocapture
 
 # Run tests with specific pattern
 test-pattern PATTERN:
-    cargo test {{PATTERN}}
+    cargo test --workspace {{PATTERN}}
 
 # Run tests and watch for changes
 test-watch:
@@ -125,19 +125,19 @@ fmt-check:
 
 # Run clippy linter
 lint:
-    cargo clippy -- -D warnings
+    cargo clippy --workspace -- -D warnings
 
 # Run clippy with all targets
 lint-all:
-    cargo clippy --all-targets --all-features -- -D warnings
+    cargo clippy --workspace --all-targets --all-features -- -D warnings
 
 # Quick check without building
 check:
-    cargo check
+    cargo check --workspace
 
 # Check all targets and features
 check-all:
-    cargo check --all-targets --all-features
+    cargo check --workspace --all-targets --all-features
 
 # Fix automatically fixable lints
 fix:
@@ -155,7 +155,7 @@ doc-all:
 
 # Check documentation for errors
 doc-check:
-    cargo doc --no-deps
+    cargo doc --workspace --no-deps
 
 # === DEPENDENCIES ===
 

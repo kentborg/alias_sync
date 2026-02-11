@@ -1,5 +1,11 @@
 //! Application modules for alias-sync.
 
-pub mod config;
+pub mod application;
+pub mod cert_watch;
+pub mod cli;
 pub mod constants;
-pub mod utils;
+pub mod email_auth;
+pub mod email_format;
+pub mod installation;
+pub mod postfix;
+pub mod runtime_config;

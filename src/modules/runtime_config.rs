@@ -6,9 +6,7 @@ use std::path::{Path, PathBuf};
 use anyhow::{Context, Result};
 use serde::Deserialize;
 
-use super::constants::{
-    ALIAS_FILE_PATH, CLIENT_PID_PATH, CONFIG_DIR, SERVER_PID_PATH, VAR_LIB_DIR,
-};
+use super::constants::{ALIAS_FILE_PATH, CONFIG_DIR, SERVER_PID_PATH, SYNC_LOCK_PATH, VAR_LIB_DIR};
 
 /// Runtime configuration loaded from file plus CLI arguments.
 #[derive(Debug)]
@@ -98,9 +96,9 @@ impl Config {
         self.resolve_path(SERVER_PID_PATH)
     }
 
-    /// Returns the resolved client PID file path.
-    pub fn client_pid_file(&self) -> PathBuf {
-        self.resolve_path(CLIENT_PID_PATH)
+    /// Returns the resolved sync lock file path.
+    pub fn sync_lock_file(&self) -> PathBuf {
+        self.resolve_path(SYNC_LOCK_PATH)
     }
 
     /// Validate that all required paths exist and are accessible.
@@ -151,37 +149,30 @@ impl Config {
             }
         }
 
-        // Parent directories of PID files must exist and be writable
-        let pid_files = [self.server_pid_file(), self.client_pid_file()];
-        let mut checked_dirs = Vec::new();
-        for pid_file in &pid_files {
-            if let Some(parent) = pid_file.parent() {
-                if checked_dirs.contains(&parent.to_path_buf()) {
-                    continue;
-                }
-                checked_dirs.push(parent.to_path_buf());
-                if !parent.exists() {
-                    errors.push(ConfigError {
-                        path: parent.to_path_buf(),
-                        message: "PID file parent directory does not exist".to_string(),
-                    });
-                } else if !parent.is_dir() {
-                    errors.push(ConfigError {
-                        path: parent.to_path_buf(),
-                        message: "PID file parent path is not a directory".to_string(),
-                    });
-                } else {
-                    let test_file = parent.join(".write_test");
-                    match fs::write(&test_file, b"test") {
-                        Ok(()) => {
-                            let _ = fs::remove_file(&test_file);
-                        }
-                        Err(_) => {
-                            errors.push(ConfigError {
-                                path: parent.to_path_buf(),
-                                message: "PID file parent directory is not writable".to_string(),
-                            });
-                        }
+        // Parent directory of PID file must exist and be writable
+        let pid_file = self.server_pid_file();
+        if let Some(parent) = pid_file.parent() {
+            if !parent.exists() {
+                errors.push(ConfigError {
+                    path: parent.to_path_buf(),
+                    message: "PID file parent directory does not exist".to_string(),
+                });
+            } else if !parent.is_dir() {
+                errors.push(ConfigError {
+                    path: parent.to_path_buf(),
+                    message: "PID file parent path is not a directory".to_string(),
+                });
+            } else {
+                let test_file = parent.join(".write_test");
+                match fs::write(&test_file, b"test") {
+                    Ok(()) => {
+                        let _ = fs::remove_file(&test_file);
+                    }
+                    Err(_) => {
+                        errors.push(ConfigError {
+                            path: parent.to_path_buf(),
+                            message: "PID file parent directory is not writable".to_string(),
+                        });
                     }
                 }
             }
@@ -237,13 +228,13 @@ mod tests {
             config
                 .server_pid_file()
                 .to_string_lossy()
-                .contains("alias_sync_server.pid")
+                .contains("alias_sync.pid")
         );
         assert!(
             config
-                .client_pid_file()
+                .sync_lock_file()
                 .to_string_lossy()
-                .contains("alias_sync_client.pid")
+                .contains("sync.lock")
         );
         Ok(())
     }

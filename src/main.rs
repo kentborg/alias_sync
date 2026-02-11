@@ -1,19 +1,10 @@
-use std::path::PathBuf;
-
 use anyhow::Result;
 use clap::Parser;
 
-use alias_sync::modules::config::Config;
+use alias_sync::modules::cli::{Cli, Command};
 #[cfg(debug_assertions)]
 use alias_sync::modules::constants::{DEBUG_BASE_PATH_A, DEBUG_BASE_PATH_B};
-
-#[derive(Parser)]
-#[command(author, version, about)]
-struct Cli {
-    /// Base path for all file and directory locations (default: /)
-    #[arg(short = 'b', long, default_value = "/")]
-    base_path: PathBuf,
-}
+use alias_sync::modules::runtime_config::Config;
 
 fn main() -> Result<()> {
     let cli = Cli::parse();
@@ -48,27 +39,54 @@ fn main() -> Result<()> {
         std::process::exit(1);
     }
 
-    // Load configuration
-    let config = Config::load(&cli.base_path)?;
-
-    // Validate all paths
-    if let Err(errors) = config.validate() {
-        eprintln!("Configuration validation failed:");
-        for error in &errors {
-            eprintln!("  - {}", error);
+    match cli.command {
+        Command::Pipe {
+            sasl_user: _,
+            sender: _,
+            recipient: _,
+        } => {
+            eprintln!("pipe subcommand not yet implemented");
+            std::process::exit(1);
         }
-        eprintln!();
-        std::process::exit(1);
+        Command::NewAlias {
+            alias: _,
+            destination: _,
+            description: _,
+        } => {
+            eprintln!("new-alias subcommand not yet implemented");
+            std::process::exit(1);
+        }
+        Command::Daemon => {
+            // Load and validate configuration
+            let config = Config::load(&cli.base_path)?;
+            if let Err(errors) = config.validate() {
+                eprintln!("Configuration validation failed:");
+                for error in &errors {
+                    eprintln!("  - {}", error);
+                }
+                eprintln!();
+                std::process::exit(1);
+            }
+
+            println!("Configuration loaded successfully.");
+            println!("  Listen port: {}", config.listen_port);
+            println!("  Peer address: {}", config.peer_address);
+            println!("  Config dir: {}", config.config_dir().display());
+            println!("  Var/lib dir: {}", config.var_lib_dir().display());
+
+            eprintln!("daemon not yet implemented");
+            std::process::exit(1);
+        }
+        Command::Setup {
+            listen_port: _,
+            peer_address: _,
+        } => {
+            eprintln!("setup subcommand not yet implemented");
+            std::process::exit(1);
+        }
+        Command::Status => {
+            eprintln!("status subcommand not yet implemented");
+            std::process::exit(1);
+        }
     }
-
-    // Normal operation
-    println!("Configuration loaded successfully.");
-    println!("  Listen port: {}", config.listen_port);
-    println!("  Peer address: {}", config.peer_address);
-    println!("  Config dir: {}", config.config_dir().display());
-    println!("  Var/lib dir: {}", config.var_lib_dir().display());
-
-    // TODO: Start server/client based on mode
-
-    Ok(())
 }

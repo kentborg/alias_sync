@@ -1,0 +1,33 @@
+[Unit]
+Description=Alias Sync Daemon
+After=network.target postfix.service
+
+[Service]
+Type=simple
+ExecStart=/usr/sbin/alias_sync daemon
+User=alias_sync
+Group=alias_sync
+RuntimeDirectory=alias_sync
+Restart=on-failure
+RestartSec=5
+
+# Hardening
+NoNewPrivileges=true
+ProtectSystem=strict
+ProtectHome=true
+PrivateTmp=true
+PrivateDevices=true
+ProtectKernelTunables=true
+ProtectKernelModules=true
+ProtectControlGroups=true
+RestrictSUIDSGID=true
+RestrictNamespaces=true
+LockPersonality=true
+MemoryDenyWriteExecute=true
+RestrictRealtime=true
+SystemCallArchitectures=native
+ReadWritePaths=/var/lib/alias_sync
+ReadOnlyPaths=/etc/alias_sync
+
+[Install]
+WantedBy=multi-user.target

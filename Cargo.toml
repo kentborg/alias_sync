@@ -1,19 +1,37 @@
+[workspace]
+members = [
+    ".",
+    "crates/sync-protocol",
+    "crates/alias-file",
+    "crates/communications",
+]
+
+[workspace.lints.clippy]
+unwrap_used = "deny"
+expect_used = "deny"
+indexing_slicing = "deny"
+
+[workspace.dependencies]
+anyhow = "1"
+thiserror = "1"
+serde = { version = "1", features = ["derive"] }
+
 [package]
 name = "alias_sync"
 version = "0.1.0"
 edition = "2024"
 description = "Make creating e-mail aliases across dual mail servers easier."
 
-[dependencies]
-# Async runtime
-#tokio = { version = "1", features = ["full"] } # turn this on later if I need it.
+[lints]
+workspace = true
 
+[dependencies]
 # Error handling
-anyhow = "1"
-thiserror = "1"
+anyhow = { workspace = true }
+thiserror = { workspace = true }
 
 # Serialization
-serde = { version = "1", features = ["derive"] }
+serde = { workspace = true }
 serde_json = "1"
 toml = "0.8"
 
@@ -24,13 +42,10 @@ syslog = "7"
 # CLI
 clap = { version = "4", features = ["derive"] }
 
-# HTTP client
-#reqwest = { version = "0.11", features = ["json"] } # turn this on later if I need it.
-
-[lints.clippy]
-unwrap_used = "deny"
-expect_used = "deny"
-indexing_slicing = "deny"
+# Library crates
+sync-protocol = { path = "crates/sync-protocol" }
+alias-file = { path = "crates/alias-file" }
+communications = { path = "crates/communications" }
 
 [dev-dependencies]
 # Testing
