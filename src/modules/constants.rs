@@ -10,12 +10,11 @@ use std::time::Duration;
 
 /// The program name, from Cargo.toml.
 /// E.g., `"alias_sync"`
-#[allow(dead_code)]
-pub(crate) const PKG_NAME: &str = env!("CARGO_PKG_NAME");
+pub const PKG_NAME: &str = env!("CARGO_PKG_NAME");
 
 /// Directory for persistent state (staged/sent files, alias file).
 /// E.g., `"/var/lib/alias_sync"` directory.
-pub(crate) const VAR_LIB_DIR: &str = concat!("/var/lib/", env!("CARGO_PKG_NAME"));
+pub const VAR_LIB_DIR: &str = concat!("/var/lib/", env!("CARGO_PKG_NAME"));
 
 /// The managed alias file path.
 /// E.g., `"/var/lib/alias_sync/auto_aliases"` file.
@@ -59,8 +58,7 @@ pub(crate) const MAKEALIAS_ADDRESS: &str = "makeaddress";
 pub(crate) const ADMIN_ADDRESS: &str = "postmaster";
 
 /// Environment variable name for the base path override.
-#[allow(dead_code)]
-pub(crate) const BASE_PATH_ENV: &str = "ALIAS_SYNC_BASE_PATH";
+pub const BASE_PATH_ENV: &str = "ALIAS_SYNC_BASE_PATH";
 
 /// Server private key filename (under CONFIG_DIR).
 #[allow(dead_code)]

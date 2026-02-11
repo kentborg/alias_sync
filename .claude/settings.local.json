@@ -1,0 +1,17 @@
+{
+  "permissions": {
+    "allow": [
+      "Bash(git ls-tree:*)",
+      "Bash(cargo metadata:*)",
+      "Bash(python3:*)",
+      "Bash(cargo fmt:*)",
+      "Bash(ALIAS_SYNC_BASE_PATH=./data/debug_filesystems/server-a ./data/debug_filesystems/server-a/usr/sbin/postconf:*)",
+      "Bash(ALIAS_SYNC_BASE_PATH=./data/debug_filesystems/server-a ./data/debug_filesystems/server-a/usr/sbin/sendmail -t)",
+      "Bash(ALIAS_SYNC_BASE_PATH=./data/debug_filesystems/server-a ./data/debug_filesystems/server-a/usr/sbin/adduser --system --group --no-create-home --home /nonexistent alias_sync)",
+      "Bash(ALIAS_SYNC_BASE_PATH=./data/debug_filesystems/server-a ./data/debug_filesystems/server-a/usr/bin/getent:*)",
+      "Bash(ALIAS_SYNC_BASE_PATH=./data/debug_filesystems/server-a ./data/debug_filesystems/server-a/usr/sbin/systemctl enable alias_sync.service)",
+      "Bash(ALIAS_SYNC_BASE_PATH=./data/debug_filesystems/server-a ./data/debug_filesystems/server-a/usr/sbin/deluser:*)",
+      "Bash(./target/debug/mock_commands:*)"
+    ]
+  }
+}

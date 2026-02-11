@@ -5,7 +5,7 @@ early steps are concrete; later steps get hazier and will sharpen
 as we go. Entries are updated as work progresses.
 
 
-## Phase 1: Standalone Libraries
+## Phase 1: Standalone Libraries — DONE
 
 These three library crates have no dependencies on each other.
 They can be built in any order. Each is fully testable in
@@ -84,10 +84,18 @@ Done so far: 4-crate workspace scaffolded, module structure in
 place per code-layout.md, constants module and stub CLI exist.
 Still pending: setup subcommand implementation.
 
-### 5. mock_commands binary
+### 5. mock_commands binary — DONE
 
 The multi-call mock binary and debug filesystem symlinks.
 Needed before the .deb can be tested.
+
+Completed: single-file implementation at src/bin/mock_commands.rs
+with all 11 mock commands (sendmail, postconf, postalias, postmap,
+postfix, adduser, deluser, getent, chown, chmod, systemctl).
+Dispatches on argv[0], logs all invocations to
+{base_path}/var/log/mock_commands.log, mimics real command console
+output. `just setup-mocks` creates symlinks and directories in
+both debug filesystem trees.
 
 ### 6. .deb packaging
 

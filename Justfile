@@ -43,6 +43,10 @@ run:
 run-all:
     cargo run --all-features
 
+# Create mock command symlinks in debug filesystem trees
+setup-mocks: build
+    ./target/debug/mock_commands setup
+
 # === BUILDING ===
 
 # Build the project
