@@ -42,14 +42,12 @@ syslog = "7"
 # CLI
 clap = { version = "4", features = ["derive"] }
 
+# Misc
+tempfile = "3"
+
 # Library crates
 sync-protocol = { path = "crates/sync-protocol" }
 alias-file = { path = "crates/alias-file" }
 communications = { path = "crates/communications" }
 
 [dev-dependencies]
-# Testing
-proptest = "1"
-mockall = "0.11"
-criterion = "0.5"
-tempfile = "3"
