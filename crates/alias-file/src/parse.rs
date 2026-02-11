@@ -42,9 +42,7 @@ pub fn parse(input: &str) -> (AliasFile, Vec<ParseWarning>) {
             let meta_line_number = line_idx + 1; // 1-based for warnings
 
             // Peek at the next line to see if it's an alias
-            let next_is_alias = lines
-                .peek()
-                .is_some_and(|&(_, next)| is_alias_line(next));
+            let next_is_alias = lines.peek().is_some_and(|&(_, next)| is_alias_line(next));
 
             if next_is_alias {
                 // Consume the alias line

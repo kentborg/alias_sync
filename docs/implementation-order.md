@@ -17,7 +17,7 @@ soon as possible so we can start running in a real-ish environment as
 soon as possible.
 
 
-### 1. alias-file crate
+### 1. alias-file crate — DONE (a497624, bf47df4)
 
 Parsing, writing, canonicalization, fingerprinting of the alias
 file format. Metadata serialization. Implements the storage trait
@@ -27,15 +27,32 @@ Why first: it's pure data manipulation, the simplest to get
 right, and it gives us real data to feed into sync protocol
 tests.
 
-### 2. sync-protocol crate
+Completed: 7 source files (error.rs, types.rs, validate.rs,
+fingerprint.rs, normalize.rs, parse.rs, serialize.rs), 75 tests.
+Parse is lenient (accepts any Postfix syntax), validate is strict
+(RFC 5321). Round-trip property: parse -> serialize -> parse
+produces identical AliasFile. Parser refactored from index-based
+to Peekable iterator.
+
+### 2. sync-protocol crate — DONE
 
 Transport and storage traits. The full protocol: initiator flow,
 responder logic, transaction state, crash recovery, collision
-handling. All tested with in-memory transport and mock (or real
-alias-file) storage.
+handling. All tested with in-memory transport and mock storage.
 
 Why early: it's the hardest distributed systems logic. Thorough
 isolated testing here prevents the worst class of bugs.
+
+Completed: 7 source files (error.rs, types.rs, traits.rs, codec.rs,
+responder.rs, initiator.rs, recovery.rs), plus SyncEngine struct and
+test_support mocks in lib.rs. 35 tests covering all protocol paths:
+responder (committed, already-done, mismatch, busy, storage errors,
+critical check-order), initiator (all outcomes, lock busy, prepare
+failure, transport error cleanup, local commit failure), recovery
+(staged deletion, sent resend variants), and integration tests
+(loopback round-trip, crash recovery round-trip, recovery-before-new-
+transaction). Four traits (Transport, SyncStorage, TransactionStore,
+SyncLock) for other crates to implement.
 
 ### 3. communications crate
 
@@ -48,12 +65,16 @@ Can be built any time before the daemon needs it.
 
 ## Phase 2: Skeleton Binary and Packaging
 
-### 4. Constants module + stub CLI
+### 4. Constants module + stub CLI — PARTIALLY DONE (a1a24ac)
 
 Compile-time constants (paths, timeouts, addresses). Clap
 subcommand structure. The setup subcommand with enough
 implementation to create directories, generate certificates,
 write config, create the alias file, and call postalias.
+
+Done so far: 4-crate workspace scaffolded, module structure in
+place per code-layout.md, constants module and stub CLI exist.
+Still pending: setup subcommand implementation.
 
 ### 5. mock_commands binary
 
@@ -71,11 +92,17 @@ Why early: installation is hard to get right. Exercising it
 continuously from this point forward means each new feature is
 tested in a realistic installed environment.
 
-### 7. Runtime config
+### 7. Runtime config — PARTIALLY DONE (16f9ea2, 7a8bced)
 
 Config.toml loading, path resolution via --base-path, debug
 build safety. Now testable in the installed environment from
 the previous step.
+
+Done so far: validation logic, BASE_PATH_ENV wiring, 22 tests
+covering path resolution, permission checks, debug-build safety
+guard, both server-a and server-b filesystem instances. Still
+pending: integration test for debug-build safety guard (TODO in
+runtime_config.rs).
 
 
 ## Phase 3: Application Wiring
