@@ -6,3 +6,8 @@ description = "Alias file parsing, writing, canonicalization, and fingerprinting
 
 [lints]
 workspace = true
+
+[dependencies]
+thiserror = { workspace = true }
+chrono = { workspace = true }
+sha2 = { workspace = true }
