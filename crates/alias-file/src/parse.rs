@@ -15,48 +15,45 @@ use crate::types::{AliasEntry, AliasFile, FileEntry, MAX_DESCRIPTION_CHARS, META
 /// legacy aliases (alias line without metadata), and other content.
 pub fn parse(input: &str) -> (AliasFile, Vec<ParseWarning>) {
     let mut warnings = Vec::new();
-    let lines: Vec<&str> = input.lines().collect();
+    let mut lines = input.lines().enumerate().peekable();
     let mut header = String::new();
     let mut entries = Vec::new();
-    let mut idx = 0;
     let mut in_header = true;
 
-    while let Some(&line) = lines.get(idx) {
+    while let Some(&(line_idx, line)) = lines.peek() {
         // While in header, collect lines until we see a metadata comment or alias line
         if in_header {
             if is_metadata_comment(line) || is_alias_line(line) {
                 in_header = false;
-                // Don't increment idx -- process this line as an entry
+                // Don't consume -- process this line as an entry
                 continue;
             }
             header.push_str(line);
             header.push('\n');
-            idx += 1;
+            lines.next();
             continue;
         }
 
+        // Consume the current line now that we've peeked at it
+        lines.next();
+
         // Metadata comment line?
         if is_metadata_comment(line) {
-            let meta_line_number = idx + 1; // 1-based for warnings
+            let meta_line_number = line_idx + 1; // 1-based for warnings
 
             // Peek at the next line to see if it's an alias
-            let next_idx = idx + 1;
-            let next_is_alias = lines.get(next_idx).is_some_and(|next| is_alias_line(next));
+            let next_is_alias = lines
+                .peek()
+                .is_some_and(|&(_, next)| is_alias_line(next));
 
             if next_is_alias {
-                // Safety: we just checked next_idx is valid via .get().is_some_and()
-                let next_line = match lines.get(next_idx) {
-                    Some(l) => l,
-                    None => {
-                        idx += 1;
-                        continue;
-                    }
-                };
+                // Consume the alias line
+                let (_, alias_line) = lines.next().unwrap_or_default();
 
                 // Try to parse the metadata
                 match parse_metadata(line, meta_line_number, &mut warnings) {
                     Some((date, description, extra_fields)) => {
-                        let (alias, targets) = parse_alias_line(next_line);
+                        let (alias, targets) = parse_alias_line(alias_line);
                         entries.push(FileEntry::Conforming(AliasEntry {
                             date,
                             description,
@@ -67,20 +64,19 @@ pub fn parse(input: &str) -> (AliasFile, Vec<ParseWarning>) {
                     }
                     None => {
                         // Invalid date -- fallback to LegacyAlias
-                        let (alias, targets) = parse_alias_line(next_line);
+                        let (alias, targets) = parse_alias_line(alias_line);
                         entries.push(FileEntry::LegacyAlias {
                             alias,
                             targets,
-                            raw: next_line.to_string(),
+                            raw: alias_line.to_string(),
                         });
                         // The metadata line becomes Other
                         entries.push(FileEntry::Other(format!("{line}\n")));
                     }
                 }
-                idx = next_idx + 1;
                 // Skip trailing blank line if present
-                if lines.get(idx).is_some_and(|l| l.trim().is_empty()) {
-                    idx += 1;
+                if lines.peek().is_some_and(|&(_, l)| l.trim().is_empty()) {
+                    lines.next();
                 }
             } else {
                 // Orphaned metadata -- not followed by an alias line
@@ -89,7 +85,6 @@ pub fn parse(input: &str) -> (AliasFile, Vec<ParseWarning>) {
                     content: line.to_string(),
                 });
                 entries.push(FileEntry::Other(format!("{line}\n")));
-                idx += 1;
             }
             continue;
         }
@@ -102,17 +97,15 @@ pub fn parse(input: &str) -> (AliasFile, Vec<ParseWarning>) {
                 targets,
                 raw: line.to_string(),
             });
-            idx += 1;
             // Skip trailing blank line if present
-            if lines.get(idx).is_some_and(|l| l.trim().is_empty()) {
-                idx += 1;
+            if lines.peek().is_some_and(|&(_, l)| l.trim().is_empty()) {
+                lines.next();
             }
             continue;
         }
 
         // Everything else is Other
         entries.push(FileEntry::Other(format!("{line}\n")));
-        idx += 1;
     }
 
     (AliasFile { header, entries }, warnings)
