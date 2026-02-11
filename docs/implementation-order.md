@@ -54,13 +54,21 @@ failure, transport error cleanup, local commit failure), recovery
 transaction). Four traits (Transport, SyncStorage, TransactionStore,
 SyncLock) for other crates to implement.
 
-### 3. communications crate
+### 3. communications crate — DONE
 
 mTLS transport implementing the transport trait from
 sync-protocol. Accepts certificate material as parameters.
 Tested on localhost with self-signed certs.
 
-Can be built any time before the daemon needs it.
+Completed: 5 source files (error.rs, framing.rs, tls.rs, transport.rs,
+listener.rs), 29 tests. Uses rustls with ring crypto provider, TLS 1.3
+only, direct certificate pinning (no CA). Custom PinnedServerCertVerifier
+and PinnedClientCertVerifier do byte-for-byte DER comparison. Supports
+degraded mode (no peer cert) and live TLS config swapping via
+Arc<RwLock<TlsState>>. Integration tests exercise real mTLS round-trips
+on localhost with rcgen-generated certs: echo, uppercase transform,
+wrong cert rejection, degraded mode, oversized message rejection,
+multiple sequential exchanges.
 
 
 ## Phase 2: Skeleton Binary and Packaging
