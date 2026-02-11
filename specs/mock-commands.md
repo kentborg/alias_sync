@@ -6,8 +6,8 @@ Testing and debugging environments need to run without a real
 Postfix installation and without system-level services (systemd,
 user management). Rather than skipping these interactions, we
 provide mock implementations of the external commands so that the
-full code path executes in both the `.deb` postinst and the Rust
-program at runtime.
+full code path executes in both the `.deb` maintainer scripts
+and the Rust program at runtime.
 
 The mocks are implemented as a single multi-call Rust binary. It
 is a separate build target, not included in the `.deb` package.
@@ -26,8 +26,8 @@ These are called by the Rust program during normal operation:
 - `postalias <path>` -- rebuild the Postfix alias database after
   writing a new alias.
 
-These are called during Postfix configuration guidance in the
-postinst:
+These are called during Postfix configuration guidance by the
+maintainer script binary:
 
 - `postconf -h <param>` -- query current Postfix settings to
   show current vs. suggested values.
@@ -37,7 +37,8 @@ postinst:
 
 ## System Dependencies (Installation)
 
-These are called by the postinst shell script:
+These are called by the maintainer script binary during
+installation:
 
 - `adduser` -- create the service user and group.
 - `getent` -- check whether the service user already exists.
@@ -133,10 +134,10 @@ A `just` recipe creates these symlinks after building:
 
 ## How Commands Are Found
 
-Both the Rust program and the postinst use the same mechanism:
-prepend `{base_path}/usr/sbin` and `{base_path}/usr/bin` to
-PATH so that commands resolve to mocks when running under an
-alternate root.
+Both the Rust program and the maintainer script binary use the
+same mechanism: prepend `{base_path}/usr/sbin` and
+`{base_path}/usr/bin` to PATH so that commands resolve to mocks
+when running under an alternate root.
 
 ### By the Rust program (runtime)
 
@@ -167,28 +168,31 @@ In production (`--base-path /`), this prepends `/usr/sbin` and
 The env var is set to `/`, which real commands ignore.
 In debug mode, mock symlinks in the debug tree are found first.
 
-### By the postinst (installation)
+### By the maintainer script binary (installation)
 
-The postinst shell script uses the same approach via a
-`system_cmd` helper. Under `DPKG_ROOT`, it prepends the
-alternate root's bin directories to PATH and exports base_path
-for mock commands:
+The maintainer script binary uses the same approach. On startup,
+it checks for `DPKG_ROOT` in the environment. If set, it
+prepends the alternate root's bin directories to PATH and
+exports `<BASE_PATH_ENV>`:
 
-```sh
-system_cmd() {
-    if [ -n "$DPKG_ROOT" ]; then
-        <BASE_PATH_ENV>="$DPKG_ROOT" \
-            PATH="$DPKG_ROOT/usr/sbin:$DPKG_ROOT/usr/bin:$PATH" "$@"
-    else
-        "$@"
-    fi
+```rust
+if let Ok(dpkg_root) = std::env::var("DPKG_ROOT") {
+    let base_path = PathBuf::from(&dpkg_root);
+    let prepend = format!(
+        "{}/usr/sbin:{}/usr/bin",
+        base_path.display(),
+        base_path.display()
+    );
+    let current = std::env::var("PATH").unwrap_or_default();
+    std::env::set_var("PATH", format!("{}:{}", prepend, current));
+    std::env::set_var(BASE_PATH_ENV, &base_path);
 }
 ```
 
 In production (`DPKG_ROOT` unset), commands run normally. Under
-`DPKG_ROOT`, they resolve to the mocks and receive `<BASE_PATH_ENV>`
-so they can find their filesystem root. The same script, the
-same code path, no branches skipped.
+`DPKG_ROOT`, they resolve to the mocks and receive
+`<BASE_PATH_ENV>` so they can find their filesystem root. The
+same code path runs in both modes, no branches skipped.
 
 ### Non-mocked commands
 
@@ -312,12 +316,12 @@ Invoked as: `chown <owner>:<group> <path>`
 
 Behavior: Validate the path exists. Does not change actual file
 ownership (the mock user/group don't exist on the host). The
-value of mock `chown` is verifying the postinst passes the
-right paths and owner:group strings. Silent on console (like
-real chown).
+value of mock `chown` is verifying the installation module
+passes the right paths and owner:group strings. Silent on
+console (like real chown).
 
 Exit 0 if the path exists, exit 1 if not (catches typos in
-the postinst's file paths).
+the installation module's file paths).
 
 ### chmod
 
@@ -359,7 +363,7 @@ Exit 0.
 With mock commands in place, a debug `.deb` install under
 `DPKG_ROOT` exercises:
 
-- The postinst runs every line, no branches skipped.
+- The maintainer scripts run every step, no branches skipped.
 - `adduser` arguments are validated.
 - `setup` subcommand runs for real (directories, certs, config,
   alias file).

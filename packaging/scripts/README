@@ -1,0 +1,5 @@
+The postinst, prerm, and postrm files in this directory are build
+artifacts -- copies of the compiled maintainer_scripts binary.
+They are not shell scripts.
+
+See packaging/README.maintainer-scripts for why and how this works.

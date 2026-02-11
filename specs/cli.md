@@ -152,7 +152,7 @@ Behavior:
 ### setup
 
 Initialize the directory tree, certificates, configuration, and
-alias file. Used by the `.deb` postinst and by developers setting
+alias file. Used by the `.deb` maintainer script binary and by developers setting
 up debug environments. See deb-packaging.md for full context.
 
 ```
@@ -192,12 +192,13 @@ it is left in place. This makes `setup` safe to run repeatedly.
 
 The subcommand does NOT create Unix users, fix file ownership,
 configure Postfix, or manage systemd. Those are system-level
-operations handled by the postinst shell script in production.
-In debug environments they are unnecessary.
+operations handled by the maintainer script binary during
+package installation. In debug environments they are unnecessary.
 
 Files are created with ownership of the calling user. In
-production, the postinst runs as root and fixes ownership to the
-service user afterward. In debug, the developer owns everything.
+production, the maintainer script binary runs as root and fixes
+ownership to the service user afterward. In debug, the developer
+owns everything.
 
 
 ### status

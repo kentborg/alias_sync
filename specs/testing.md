@@ -15,8 +15,9 @@ of bugs:
 2. **Integration tests** -- exercise the program as a whole,
    catch interaction bugs between modules and with external
    commands.
-3. **Installation tests** -- exercise the `.deb` postinst and
-   the setup subcommand, catch installation sequencing errors.
+3. **Installation tests** -- exercise the `.deb` maintainer
+   scripts and the setup subcommand, catch installation
+   sequencing errors.
 
 The mock commands system (see mock-commands.md) makes layers 2
 and 3 possible on a development machine without Postfix or

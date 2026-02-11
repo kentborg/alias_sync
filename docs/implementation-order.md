@@ -63,8 +63,8 @@ Needed before the .deb can be tested.
 ### 6. .deb packaging
 
 The installation module (postinst/prerm/postrm logic in Rust),
-the thin shell wrappers, the systemd service file, cargo-deb
-configuration. Exercise the full install/upgrade/purge lifecycle
+the `maintainer_scripts` binary target, the systemd service
+file, cargo-deb configuration. Exercise the full install/upgrade/purge lifecycle
 with dpkg --root and mock commands.
 
 Why early: installation is hard to get right. Exercising it

@@ -97,8 +97,8 @@ supported by these other documents:
   We want testing and debugging environments to be as close to
   production as possible. A mock commands binary provides fake
   versions of Postfix tools and system commands so that both the
-  `.deb` postinst and the Rust program run their full code paths
-  during debug installs and testing.
+  `.deb` maintainer scripts and the Rust program run their full
+  code paths during debug installs and testing.
 
 - `testing.md`
 

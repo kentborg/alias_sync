@@ -31,7 +31,8 @@ alias_sync_claude/
 │   ├── main.rs
 │   ├── lib.rs
 │   ├── bin/
-│   │   └── mock_commands.rs
+│   │   ├── mock_commands.rs
+│   │   └── maintainer_scripts.rs
 │   └── modules/
 │       ├── mod.rs
 │       ├── cli.rs
@@ -46,10 +47,11 @@ alias_sync_claude/
 │
 ├── packaging/
 │   ├── alias_sync.service
-│   └── scripts/
-│       ├── postinst
-│       ├── prerm
-│       └── postrm
+│   ├── README.maintainer-scripts
+│   └── scripts/              # build artifacts, not source
+│       ├── postinst           # copy of maintainer_scripts binary
+│       ├── prerm              # copy of maintainer_scripts binary
+│       └── postrm             # copy of maintainer_scripts binary
 │
 ├── tests/
 │   ├── integration/
@@ -101,7 +103,7 @@ to subcommands.
 - **cli** -- clap subcommand definitions and argument parsing.
 - **constants** -- compile-time paths, timeouts, special addresses.
 - **runtime_config** -- loads config.toml, resolves paths via
-  --base-path, debug build safety.
+  `--base-path`, debug build safety.
 - **email_format** -- parses incoming alias-creation e-mails,
   composes confirmation and error replies.
 - **email_auth** -- SASL validation (authentication present,
@@ -119,19 +121,32 @@ to subcommands.
 
 ### mock_commands (second binary target)
 
-Multi-call binary at src/bin/mock_commands.rs. Simulates Postfix
+Multi-call binary at `src/bin/mock_commands.rs`. Simulates Postfix
 tools (sendmail, postconf, postalias, postmap, postfix) and system
 commands (adduser, deluser, getent, chown, chmod, systemctl) for
-debug and testing environments. Dispatches on argv[0] via
+debug and testing environments. Dispatches on `argv[0]` via
 symlinks. Shares constants and types with the postfix module.
 Never included in the .deb package.
 
+### maintainer_scripts (third binary target)
+
+Multi-call binary at `src/bin/maintainer_scripts.rs`. Implements
+the dpkg maintainer scripts (postinst, prerm, postrm) as compiled
+Rust rather than shell scripts. Dispatches on `argv[0]`. Depends
+only on the constants and installation modules -- does not link
+TLS or sync protocol dependencies. The build process copies this
+binary into `packaging/scripts/` as postinst, prerm, and postrm
+before cargo-deb packages them. dpkg stores these independently
+in `/var/lib/dpkg/info/`, so even the postrm survives package
+removal. See deb-packaging.md.
+
 ### packaging/
 
-The systemd service file and three thin shell wrappers required
-by dpkg. Each wrapper is approximately three lines and delegates
-immediately to `alias_sync install --phase <phase>`. All real
-logic lives in the installation module.
+The systemd service file, a README explaining the binary
+maintainer scripts, and the `scripts/` directory which is
+populated by the build process with copies of the compiled
+`maintainer_scripts` binary. The files in `scripts/` are build
+artifacts, not source files.
 
 
 ## Tests
