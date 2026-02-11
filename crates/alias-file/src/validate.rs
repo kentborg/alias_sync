@@ -67,6 +67,7 @@ pub fn validate_alias_name(name: &str) -> Result<String, AliasNameError> {
 }
 
 #[cfg(test)]
+#[allow(clippy::unwrap_used)]
 mod tests {
     use super::*;
 

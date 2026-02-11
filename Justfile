@@ -123,13 +123,9 @@ fmt:
 fmt-check:
     cargo fmt --check
 
-# Run clippy linter
+# Run clippy linter (all targets including tests)
 lint:
-    cargo clippy --workspace -- -D warnings
-
-# Run clippy with all targets
-lint-all:
-    cargo clippy --workspace --all-targets --all-features -- -D warnings
+    cargo clippy --workspace --all-targets -- -D warnings
 
 # Quick check without building
 check:
