@@ -2,6 +2,10 @@
 //!
 //! These tests run the compiled binary as a child process and verify
 //! end-to-end behavior that cannot be tested as unit tests.
+//!
+//! To run these tests with verbose output:
+//!
+//!    cargo test --test binary_integration -- --nocapture --test-threads=1
 
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::indexing_slicing)]
 
