@@ -12,7 +12,7 @@ fn valid_with_hyphens() {
 
 #[test]
 fn valid_with_dots() {
-    assert_eq!(validate_alias_name("kent.borg").as_deref(), Ok("kent.borg"));
+    assert_eq!(validate_alias_name("jane.doe").as_deref(), Ok("jane.doe"));
 }
 
 #[test]
@@ -36,7 +36,7 @@ fn valid_digits() {
 
 #[test]
 fn returns_lowercased() {
-    assert_eq!(validate_alias_name("Kent-Foo").as_deref(), Ok("kent-foo"));
+    assert_eq!(validate_alias_name("Mixed-Case").as_deref(), Ok("mixed-case"));
     assert_eq!(validate_alias_name("ABC").as_deref(), Ok("abc"));
 }
 

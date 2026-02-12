@@ -29,21 +29,21 @@ email-authentication.md). Unauthenticated submissions are rejected.
 
 ## Example
 
-Creating alias `kent-carrental` for user `kent`:
+Creating alias `trip-carco` for user `jdoe`:
 
 ```
 To: makeaddress@one-domain.com
-From: kent@one-domain.com
-Subject: kent-carrental
+From: jdoe@one-domain.com
+Subject: trip-carco
 
-Rental car at the airport
+Rental car for vacation
 ```
 
 Results in the alias file entry:
 
 ```
-# 2026-02-05 — Rental car at the airport
-kent-carrental: kent
+# 2026-02-05 — Rental car for vacation
+trip-carco: jdoe
 ```
 
 
@@ -71,8 +71,8 @@ On success (both servers committed), the originating server sends a
 confirmation e-mail:
 
 - **To**: The new alias on the domain that received the request (e.g.,
-  If `kent@one-domain.com` sent the mail then
-  `kent-carrental@one-domain.com` gets the confirmation). This tests
+  If `jdoe@one-domain.com` sent the mail then
+  `trip-carco@one-domain.com` gets the confirmation). This tests
   that the alias works end-to-end.
 - **From**: `postmaster`.
 - **Subject**: "New E-mail Alias Created"
@@ -80,7 +80,7 @@ confirmation e-mail:
   the description. The user gets a concrete address to copy and paste.
 
 Note: The alias will also work on other domains served by the same
-servers (e.g., `kent-carrental@other-legit-domain.org`), but the
+servers (e.g., `trip-carco@other-legit-domain.org`), but the
 confirmation is sent to the domain that received the original request.
 
 Only the originating server sends a confirmation. The other server

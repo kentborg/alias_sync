@@ -5,7 +5,7 @@ fn make_conforming(alias: &str) -> AliasEntry {
         date: NaiveDate::from_ymd_opt(2026, 1, 15).unwrap_or_default(),
         description: "test".into(),
         alias: alias.into(),
-        targets: vec!["kentborg".into()],
+        targets: vec!["jdoe".into()],
         extra_fields: None,
     }
 }
@@ -13,8 +13,8 @@ fn make_conforming(alias: &str) -> AliasEntry {
 fn make_legacy(alias: &str) -> FileEntry {
     FileEntry::LegacyAlias {
         alias: alias.into(),
-        targets: vec!["kentborg".into()],
-        raw: format!("{alias}: kentborg"),
+        targets: vec!["jdoe".into()],
+        raw: format!("{alias}: jdoe"),
     }
 }
 
@@ -41,10 +41,10 @@ fn add_entry_appends() {
 #[test]
 fn contains_alias_case_insensitive() {
     let mut af = AliasFile::new_with_header("test");
-    af.add_entry(make_conforming("Kent-Foo"));
-    assert!(af.contains_alias("kent-foo"));
-    assert!(af.contains_alias("KENT-FOO"));
-    assert!(af.contains_alias("Kent-Foo"));
+    af.add_entry(make_conforming("Mixed-Case"));
+    assert!(af.contains_alias("mixed-case"));
+    assert!(af.contains_alias("MIXED-CASE"));
+    assert!(af.contains_alias("Mixed-Case"));
 }
 
 #[test]

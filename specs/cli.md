@@ -96,14 +96,14 @@ Positional arguments:
 Example:
 
 ```
-alias_sync new-alias kent-carrental kent Rental car at the airport
+alias_sync new-alias trip-carco jdoe Rental car for vacation
 ```
 
 Creates:
 
 ```
-# 2026-02-08 — Rental car at the airport
-kent-carrental: kent
+# 2026-02-08 — Rental car for vacation
+trip-carco: jdoe
 ```
 
 Behavior:

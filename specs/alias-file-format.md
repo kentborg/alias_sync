@@ -43,11 +43,11 @@ Each alias entry consists of three lines:
 ### Example
 
 ```
-# 2026-02-01 — Buying from abebooks.com
-kentborg-abebooks: kentborg
+# 2026-02-01 — Online shopping account
+user-shop123: jdoe
 
-# 2026-02-03 — Newsletter signup
-kentborg-news-a1b2: kentborg
+# 2026-02-03 — Newsletter subscription
+user-news-a1b2: jdoe
 
 ```
 
@@ -95,7 +95,7 @@ the characters ``!#$%&'*+-/=?^_`{|}~``.
 Additional constraints:
 
 - **Case-insensitive**: Postfix lowercases alias lookups, so
-  `Kent-Foo` and `kent-foo` are the same alias. Names are stored
+  `Mixed-Case` and `mixed-case` are the same alias. Names are stored
   lowercase.
 - **No quoted forms**: The quoted-string form (`"odd name"`) is
   legal per RFC but impractical as an e-mail alias. Rejected.

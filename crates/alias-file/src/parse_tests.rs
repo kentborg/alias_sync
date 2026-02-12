@@ -25,8 +25,8 @@ fn header_only() {
 fn single_conforming_entry() {
     let input = "\
 # header
-# 2026-02-01 \u{2014} Buying from abebooks.com
-kentborg-abebooks: kentborg
+# 2026-02-01 \u{2014} Online shopping account
+user-shop123: jdoe
 
 ";
     let (af, warnings) = parse(input);
@@ -39,9 +39,9 @@ kentborg-abebooks: kentborg
                 a.date,
                 NaiveDate::from_ymd_opt(2026, 2, 1).unwrap_or_default()
             );
-            assert_eq!(a.description, "Buying from abebooks.com");
-            assert_eq!(a.alias, "kentborg-abebooks");
-            assert_eq!(a.targets, vec!["kentborg"]);
+            assert_eq!(a.description, "Online shopping account");
+            assert_eq!(a.alias, "user-shop123");
+            assert_eq!(a.targets, vec!["jdoe"]);
             assert!(a.extra_fields.is_none());
         }
         other => panic!("expected Conforming, got {other:?}"),
@@ -52,10 +52,10 @@ kentborg-abebooks: kentborg
 fn multiple_conforming_entries() {
     let input = "\
 # 2026-02-01 \u{2014} First
-alias-a: kentborg
+alias-a: jdoe
 
 # 2026-02-03 \u{2014} Second
-alias-b: kentborg
+alias-b: jdoe
 
 ";
     let (af, warnings) = parse(input);
@@ -80,7 +80,7 @@ alias-b: kentborg
 #[test]
 fn legacy_alias_no_metadata() {
     let input = "\
-old-alias: kentborg
+old-alias: jdoe
 
 ";
     let (af, warnings) = parse(input);
@@ -89,7 +89,7 @@ old-alias: kentborg
     match af.entries.first() {
         Some(FileEntry::LegacyAlias { alias, targets, .. }) => {
             assert_eq!(alias, "old-alias");
-            assert_eq!(targets, &["kentborg"]);
+            assert_eq!(targets, &["jdoe"]);
         }
         other => panic!("expected LegacyAlias, got {other:?}"),
     }
@@ -100,7 +100,7 @@ fn mixed_entries() {
     let input = "\
 # header
 # 2026-02-01 \u{2014} Conforming one
-new-alias: kentborg
+new-alias: jdoe
 
 old-alias: user1, user2
 
@@ -163,7 +163,7 @@ fn orphaned_metadata_warning() {
 fn invalid_date_warning_legacy_fallback() {
     let input = "\
 # 9999-99-99 \u{2014} Bad date
-bad-date-alias: kentborg
+bad-date-alias: jdoe
 
 ";
     let (af, warnings) = parse(input);
@@ -176,7 +176,7 @@ bad-date-alias: kentborg
     match af.entries.first() {
         Some(FileEntry::LegacyAlias { alias, targets, .. }) => {
             assert_eq!(alias, "bad-date-alias");
-            assert_eq!(targets, &["kentborg"]);
+            assert_eq!(targets, &["jdoe"]);
         }
         other => panic!("expected LegacyAlias for entry 0, got {other:?}"),
     }
@@ -192,7 +192,7 @@ bad-date-alias: kentborg
 fn extra_fields_preserved() {
     let input = "\
 # 2026-02-01 \u{2014} Description \u{2014} extra-field-data
-with-extra: kentborg
+with-extra: jdoe
 
 ";
     let (af, warnings) = parse(input);
@@ -209,7 +209,7 @@ with-extra: kentborg
 #[test]
 fn description_truncation() {
     let long_desc = "x".repeat(6000);
-    let input = format!("# 2026-02-01 \u{2014} {long_desc}\ntruncated: kentborg\n\n");
+    let input = format!("# 2026-02-01 \u{2014} {long_desc}\ntruncated: jdoe\n\n");
     let (af, warnings) = parse(&input);
     assert_eq!(warnings.len(), 1);
     assert!(matches!(
@@ -230,7 +230,7 @@ fn description_truncation() {
 #[test]
 fn description_at_limit_no_warning() {
     let desc = "x".repeat(MAX_DESCRIPTION_CHARS);
-    let input = format!("# 2026-02-01 \u{2014} {desc}\nat-limit: kentborg\n\n");
+    let input = format!("# 2026-02-01 \u{2014} {desc}\nat-limit: jdoe\n\n");
     let (af, warnings) = parse(&input);
     assert!(warnings.is_empty());
     match af.entries.first() {
@@ -280,12 +280,12 @@ spaced:   alice  ,  bob  ,  charlie
 fn alias_name_lowercased_on_parse() {
     let input = "\
 # 2026-02-01 \u{2014} Mixed case
-Kent-Foo: kentborg
+Mixed-Case: jdoe
 
 ";
     let (af, _) = parse(input);
     match af.entries.first() {
-        Some(FileEntry::Conforming(a)) => assert_eq!(a.alias, "kent-foo"),
+        Some(FileEntry::Conforming(a)) => assert_eq!(a.alias, "mixed-case"),
         other => panic!("expected Conforming, got {other:?}"),
     }
 }
@@ -326,7 +326,7 @@ fn header_ends_at_first_entry() {
 #
 # Description line
 # 2026-02-01 \u{2014} First entry
-first: kentborg
+first: jdoe
 
 ";
     let (af, warnings) = parse(input);
@@ -347,7 +347,7 @@ first: kentborg
 
 #[test]
 fn no_trailing_newline_input() {
-    let input = "# 2026-02-01 \u{2014} No trailing newline\nno-newline: kentborg";
+    let input = "# 2026-02-01 \u{2014} No trailing newline\nno-newline: jdoe";
     let (af, warnings) = parse(input);
     assert!(warnings.is_empty());
     assert_eq!(af.entries.len(), 1);

@@ -132,7 +132,7 @@ pub fn compose_error(
          {error_message}\r\n\
          \r\n\
          To create an alias, send an e-mail to makeaddress@{domain} with:\r\n\
-         - Subject: the alias name (e.g., kent-amazon)\r\n\
+         - Subject: the alias name (e.g., shop-widgetco)\r\n\
          - Body: a short description (one line)\r\n",
         admin = ADMIN_ADDRESS,
     );

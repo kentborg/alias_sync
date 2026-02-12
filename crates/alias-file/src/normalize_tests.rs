@@ -2,7 +2,7 @@ use super::*;
 
 #[test]
 fn classify_address() {
-    assert_eq!(classify_target("kentborg"), TargetKind::Address);
+    assert_eq!(classify_target("jdoe"), TargetKind::Address);
     assert_eq!(classify_target("user@example.com"), TargetKind::Address);
 }
 
@@ -52,8 +52,8 @@ fn sort_by_kind_then_alpha() {
 
 #[test]
 fn sort_single_target() {
-    let targets = vec!["kentborg".into()];
-    assert_eq!(sort_targets(&targets), vec!["kentborg"]);
+    let targets = vec!["jdoe".into()];
+    assert_eq!(sort_targets(&targets), vec!["jdoe"]);
 }
 
 #[test]
@@ -64,10 +64,10 @@ fn sort_empty() {
 
 #[test]
 fn format_single_target() {
-    let targets = vec!["kentborg".into()];
+    let targets = vec!["jdoe".into()];
     assert_eq!(
         format_alias_line("my-alias", &targets),
-        "my-alias: kentborg"
+        "my-alias: jdoe"
     );
 }
 
@@ -81,11 +81,11 @@ fn format_multiple_targets_sorted() {
 fn format_mixed_kinds() {
     let targets = vec![
         "|/usr/bin/filter".into(),
-        "kentborg".into(),
+        "jdoe".into(),
         "/var/spool/mail".into(),
     ];
     assert_eq!(
         format_alias_line("complex", &targets),
-        "complex: kentborg, /var/spool/mail, |/usr/bin/filter"
+        "complex: jdoe, /var/spool/mail, |/usr/bin/filter"
     );
 }

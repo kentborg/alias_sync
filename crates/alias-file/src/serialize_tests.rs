@@ -9,11 +9,11 @@ fn round_trip_conforming() {
 # Auto-generated aliases managed by alias_sync
 #
 # Description line
-# 2026-02-01 \u{2014} Buying from abebooks.com
-kentborg-abebooks: kentborg
+# 2026-02-01 \u{2014} Online shopping account
+user-shop123: jdoe
 
-# 2026-02-03 \u{2014} Newsletter signup
-kentborg-news: kentborg
+# 2026-02-03 \u{2014} Newsletter subscription
+user-news: jdoe
 
 ";
     let (parsed, warnings) = parse(input);
@@ -57,14 +57,14 @@ fn conforming_exact_format() {
         date: NaiveDate::from_ymd_opt(2026, 3, 15).unwrap_or_default(),
         description: "Test entry".into(),
         alias: "test-alias".into(),
-        targets: vec!["kentborg".into()],
+        targets: vec!["jdoe".into()],
         extra_fields: None,
     });
     let output = af.serialize();
     assert!(output.contains("# 2026-03-15 \u{2014} Test entry\n"));
-    assert!(output.contains("test-alias: kentborg\n"));
+    assert!(output.contains("test-alias: jdoe\n"));
     // Should end with blank line after entry
-    assert!(output.ends_with("kentborg\n\n"));
+    assert!(output.ends_with("jdoe\n\n"));
 }
 
 #[test]
@@ -77,7 +77,7 @@ fn em_dash_escaped_in_description() {
         date: NaiveDate::from_ymd_opt(2026, 1, 1).unwrap_or_default(),
         description: "foo \u{2014} bar".into(),
         alias: "test".into(),
-        targets: vec!["kentborg".into()],
+        targets: vec!["jdoe".into()],
         extra_fields: None,
     });
     let output = af.serialize();
@@ -101,7 +101,7 @@ fn em_dash_escaped_in_description() {
 fn extra_fields_round_trip() {
     let input = "\
 # 2026-02-01 \u{2014} Description \u{2014} extra-data-here
-with-extra: kentborg
+with-extra: jdoe
 
 ";
     let (parsed, warnings) = parse(input);
@@ -156,12 +156,12 @@ fn multi_target_normalized() {
         alias: "complex".into(),
         targets: vec![
             "|/usr/bin/filter".into(),
-            "kentborg".into(),
+            "jdoe".into(),
             "/var/spool/mail".into(),
         ],
         extra_fields: None,
     });
     let output = af.serialize();
     // Targets should be sorted: address, file, command
-    assert!(output.contains("complex: kentborg, /var/spool/mail, |/usr/bin/filter"));
+    assert!(output.contains("complex: jdoe, /var/spool/mail, |/usr/bin/filter"));
 }
