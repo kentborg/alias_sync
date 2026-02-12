@@ -306,6 +306,8 @@ impl TwoServerFixture {
 /// build. This prevents accidental operation against real system paths.
 #[test]
 fn debug_build_rejects_default_base_path() {
+    println!("\n=== debug_build_rejects_default_base_path ===");
+    println!("  Running binary with no --base-path (should be rejected in debug builds)...");
     // "status" is an arbitrary subcommand; the guard fires before dispatch.
     let output = Command::new(bin_path())
         .arg("status")
@@ -316,12 +318,15 @@ fn debug_build_rejects_default_base_path() {
         !output.status.success(),
         "debug build with default base_path should fail"
     );
+    println!("  Exit status: {} (non-zero as expected)", output.status);
 
     let stderr = String::from_utf8_lossy(&output.stderr);
     assert!(
         stderr.contains("Debug build requires explicit --base-path"),
         "expected safety guard message, got: {stderr}"
     );
+    println!("  Stderr contains expected safety guard message");
+    println!("  PASSED");
 }
 
 // ── Daemon lifecycle ────────────────────────────────────────────────
@@ -330,8 +335,10 @@ fn debug_build_rejects_default_base_path() {
 /// clean shutdown with PID file removal.
 #[test]
 fn daemon_lifecycle_pid_and_clean_shutdown() {
+    println!("\n=== daemon_lifecycle_pid_and_clean_shutdown ===");
     let tmp = tempfile::tempdir().expect("failed to create temp dir");
     let base = tmp.path();
+    println!("  Tempdir: {}", base.display());
 
     // Create required directory structure.
     let config_dir = base.join("etc/alias_sync");
@@ -341,6 +348,7 @@ fn daemon_lifecycle_pid_and_clean_shutdown() {
     fs::create_dir_all(&var_lib_dir).unwrap();
     fs::create_dir_all(&var_run_dir).unwrap();
 
+    println!("  Creating config, self-signed cert, empty alias file...");
     // Write minimal config (port 0 lets the OS pick a free port).
     fs::write(
         config_dir.join("config.toml"),
@@ -361,6 +369,7 @@ fn daemon_lifecycle_pid_and_clean_shutdown() {
     // Create empty alias file so AliasStorage reads don't fail.
     fs::write(var_lib_dir.join("auto_aliases"), "").unwrap();
 
+    println!("  Starting daemon (no peer cert, degraded mode)...");
     // Start the daemon with stderr piped for diagnostics.
     let mut child = Command::new(bin_path())
         .arg("--base-path")
@@ -389,6 +398,7 @@ fn daemon_lifecycle_pid_and_clean_shutdown() {
         );
     }
 
+    println!("  PID file appeared");
     // Verify PID file content matches the child's PID.
     let pid_str = fs::read_to_string(&pid_file).unwrap();
     let file_pid: u32 = pid_str
@@ -401,6 +411,8 @@ fn daemon_lifecycle_pid_and_clean_shutdown() {
         "PID file should contain the daemon's PID"
     );
 
+    println!("  PID file contains {} (matches child PID)", file_pid);
+    println!("  Sending SIGTERM for graceful shutdown...");
     // Send SIGTERM for graceful shutdown.
     // SAFETY: child.id() is a valid PID of a process we own.
     unsafe {
@@ -416,11 +428,14 @@ fn daemon_lifecycle_pid_and_clean_shutdown() {
         "daemon should exit 0 after SIGTERM, got: {status}"
     );
 
+    println!("  Daemon exited with status: {status}");
     // PID file should be cleaned up.
     assert!(
         !pid_file.exists(),
         "PID file should be removed after clean shutdown"
     );
+    println!("  PID file cleaned up");
+    println!("  PASSED");
 }
 
 // ── Setup subcommand ────────────────────────────────────────────────
@@ -429,12 +444,16 @@ fn daemon_lifecycle_pid_and_clean_shutdown() {
 /// files. Then run again to verify idempotency (certs preserved).
 #[test]
 fn setup_subcommand_creates_filesystem() {
+    println!("\n=== setup_subcommand_creates_filesystem ===");
     let tmp = tempfile::tempdir().expect("tempdir");
     let base = tmp.path();
+    println!("  Tempdir: {}", base.display());
 
     // Only create mock symlinks — no config, certs, or alias file.
     create_mock_symlinks(base);
+    println!("  Created mock command symlinks (postalias, sendmail, etc.)");
 
+    println!("  Running 'setup --listen-port 9001 --peer-address peer.example.com:9002'...");
     // Run setup with explicit port and peer address (non-interactive).
     let output = Command::new(bin_path())
         .args([
@@ -457,6 +476,8 @@ fn setup_subcommand_creates_filesystem() {
         output.status
     );
 
+    println!("  Setup exited successfully");
+    println!("  Verifying created files...");
     // Verify created files.
     let config_file = base.join("etc/alias_sync/config.toml");
     let key_file = base.join("etc/alias_sync/server.key");
@@ -473,6 +494,7 @@ fn setup_subcommand_creates_filesystem() {
         "auto_aliases.db should exist (postalias ran)"
     );
 
+    println!("  All expected files exist: config.toml, server.key, server.crt, auto_aliases, auto_aliases.db");
     // Verify config content.
     let config = fs::read_to_string(&config_file).unwrap();
     assert!(
@@ -498,7 +520,11 @@ fn setup_subcommand_creates_filesystem() {
         "mock log should show postalias invocation, got: {log}"
     );
 
+    println!("  Config contains correct listen_port and peer_address");
+    println!("  Server key is valid PEM, mock log shows postalias ran");
+
     // ── Idempotency: run setup again, verify certs unchanged ────
+    println!("  Running setup again with different args (idempotency check)...");
 
     let key_before = fs::read_to_string(&key_file).unwrap();
     let config_before = fs::read_to_string(&config_file).unwrap();
@@ -530,6 +556,8 @@ fn setup_subcommand_creates_filesystem() {
         config_before, config_after,
         "config.toml should be preserved on second setup"
     );
+    println!("  server.key and config.toml unchanged on second run (idempotent)");
+    println!("  PASSED");
 }
 
 // ── Status subcommand ───────────────────────────────────────────────
@@ -537,9 +565,14 @@ fn setup_subcommand_creates_filesystem() {
 /// Start daemon A, run status from B, verify healthy connection.
 #[test]
 fn status_with_running_daemon() {
+    println!("\n=== status_with_running_daemon ===");
     let fixture = TwoServerFixture::new();
+    println!("  Two-server fixture: ports {}/{}, mutual TLS certs generated", fixture.port_a, fixture.port_b);
+    println!("  Starting daemon on server A (port {})...", fixture.port_a);
     let _guard = DaemonGuard::new(start_daemon(fixture.base_a()));
+    println!("  Daemon A running");
 
+    println!("  Running 'status' from server B (peers with A)...");
     // Run status from B (which peers with A).
     let output = Command::new(bin_path())
         .args(["--base-path", fixture.base_b().to_str().unwrap(), "status"])
@@ -560,11 +593,14 @@ fn status_with_running_daemon() {
         "status should show peer as ok\nstdout: {stdout}"
     );
 
+    println!("  Status shows 'Peer: ok' (TLS connection succeeded)");
     // Both alias files are empty, so fingerprints should match.
     assert!(
         stdout.contains("Consistency: ok"),
         "status should show matching fingerprints\nstdout: {stdout}"
     );
+    println!("  Status shows 'Consistency: ok' (fingerprints match, both empty)");
+    println!("  PASSED");
 }
 
 // ── New-alias subcommand ────────────────────────────────────────────
@@ -572,9 +608,14 @@ fn status_with_running_daemon() {
 /// Start daemon A, create alias from B, verify it appears on both sides.
 #[test]
 fn new_alias_full_sync() {
+    println!("\n=== new_alias_full_sync ===");
     let fixture = TwoServerFixture::new();
+    println!("  Two-server fixture: ports {}/{}, mutual TLS certs generated", fixture.port_a, fixture.port_b);
+    println!("  Starting daemon on server A (port {})...", fixture.port_a);
     let _guard = DaemonGuard::new(start_daemon(fixture.base_a()));
+    println!("  Daemon A running");
 
+    println!("  Running 'new-alias testalias user@example.com Integration test alias' from server B...");
     // Create alias from server B.
     let output = Command::new(bin_path())
         .args([
@@ -597,7 +638,9 @@ fn new_alias_full_sync() {
         output.status.success(),
         "new-alias should exit 0\nstdout: {stdout}\nstderr: {stderr}"
     );
+    println!("  new-alias exited successfully");
 
+    println!("  Checking alias file on server B (initiator)...");
     // Verify alias file on B (the initiator).
     let aliases_b =
         fs::read_to_string(fixture.base_b().join("var/lib/alias_sync/auto_aliases")).unwrap();
@@ -610,6 +653,8 @@ fn new_alias_full_sync() {
         "destination should appear on server B\ncontent: {aliases_b}"
     );
 
+    println!("  Server B: alias file contains 'testalias' -> 'user@example.com'");
+    println!("  Checking alias file on server A (responder/daemon)...");
     // Verify alias file on A (the responder/daemon).
     let aliases_a =
         fs::read_to_string(fixture.base_a().join("var/lib/alias_sync/auto_aliases")).unwrap();
@@ -618,6 +663,8 @@ fn new_alias_full_sync() {
         "alias should appear on server A\ncontent: {aliases_a}"
     );
 
+    println!("  Server A: alias file also contains 'testalias' (sync worked!)");
+    println!("  Checking postalias ran on both servers...");
     // Verify postalias ran on B (check .db file or mock log).
     let db_b = fixture.base_b().join("var/lib/alias_sync/auto_aliases.db");
     assert!(
@@ -638,14 +685,21 @@ fn new_alias_full_sync() {
         log_b.contains("postalias"),
         "mock log on B should show postalias\nlog: {log_b}"
     );
+    println!("  postalias .db files created on both servers, mock log confirms");
+    println!("  PASSED");
 }
 
 /// Create an alias, then try to create the same alias again — should fail.
 #[test]
 fn new_alias_conflict_detection() {
+    println!("\n=== new_alias_conflict_detection ===");
     let fixture = TwoServerFixture::new();
+    println!("  Two-server fixture: ports {}/{}, mutual TLS certs generated", fixture.port_a, fixture.port_b);
+    println!("  Starting daemon on server A (port {})...", fixture.port_a);
     let _guard = DaemonGuard::new(start_daemon(fixture.base_a()));
+    println!("  Daemon A running");
 
+    println!("  Creating first alias 'conflictalias' -> 'user@example.com'...");
     // First alias creation should succeed.
     let output1 = Command::new(bin_path())
         .args([
@@ -667,6 +721,7 @@ fn new_alias_conflict_detection() {
         String::from_utf8_lossy(&output1.stderr)
     );
 
+    println!("  First creation succeeded");
     // Verify the alias exists.
     let aliases =
         fs::read_to_string(fixture.base_b().join("var/lib/alias_sync/auto_aliases")).unwrap();
@@ -675,6 +730,8 @@ fn new_alias_conflict_detection() {
         "alias should exist after first creation"
     );
 
+    println!("  Alias 'conflictalias' verified in file");
+    println!("  Creating duplicate alias 'conflictalias' -> 'other@example.com' (should fail)...");
     // Second alias creation (same name) should fail.
     let output2 = Command::new(bin_path())
         .args([
@@ -693,6 +750,7 @@ fn new_alias_conflict_detection() {
         !output2.status.success(),
         "second new-alias with same name should fail"
     );
+    println!("  Second creation failed as expected (exit {})", output2.status);
 
     let stderr2 = String::from_utf8_lossy(&output2.stderr);
     assert!(
@@ -711,6 +769,8 @@ fn new_alias_conflict_detection() {
         !aliases_after.contains("other@example.com"),
         "conflicting destination should NOT appear"
     );
+    println!("  Error message says 'already exists', original destination preserved");
+    println!("  PASSED");
 }
 
 // ── Pipe subcommand ─────────────────────────────────────────────────
@@ -718,9 +778,14 @@ fn new_alias_conflict_detection() {
 /// Pipe an e-mail, verify alias created on both sides, confirmation sent.
 #[test]
 fn pipe_subcommand_full_email_sync() {
+    println!("\n=== pipe_subcommand_full_email_sync ===");
     let fixture = TwoServerFixture::new();
+    println!("  Two-server fixture: ports {}/{}, mutual TLS certs generated", fixture.port_a, fixture.port_b);
+    println!("  Starting daemon on server A (port {})...", fixture.port_a);
     let _guard = DaemonGuard::new(start_daemon(fixture.base_a()));
+    println!("  Daemon A running");
 
+    println!("  Composing RFC 5322 e-mail (Subject: pipealias, Body: 'A test description for pipe')...");
     // Compose a minimal RFC 5322 e-mail.
     let email = b"From: user@example.com\r\n\
                   Subject: pipealias\r\n\
@@ -728,6 +793,7 @@ fn pipe_subcommand_full_email_sync() {
                   \r\n\
                   A test description for pipe\r\n";
 
+    println!("  Running 'pipe --sasl-user user@example.com --recipient user@example.com' on server B...");
     // Run pipe on server B. The SASL user must match the recipient
     // for validate_pipe_auth to pass.
     let mut child = Command::new(bin_path())
@@ -760,7 +826,9 @@ fn pipe_subcommand_full_email_sync() {
         output.status.success(),
         "pipe should exit 0\nstderr: {stderr}"
     );
+    println!("  Pipe exited successfully");
 
+    println!("  Checking alias file on server B (initiator)...");
     // Verify alias on B (initiator).
     let aliases_b =
         fs::read_to_string(fixture.base_b().join("var/lib/alias_sync/auto_aliases")).unwrap();
@@ -769,6 +837,8 @@ fn pipe_subcommand_full_email_sync() {
         "alias should appear on server B\ncontent: {aliases_b}"
     );
 
+    println!("  Server B: alias 'pipealias' present");
+    println!("  Checking alias file on server A (responder/daemon)...");
     // Verify alias on A (responder/daemon).
     let aliases_a =
         fs::read_to_string(fixture.base_a().join("var/lib/alias_sync/auto_aliases")).unwrap();
@@ -777,6 +847,8 @@ fn pipe_subcommand_full_email_sync() {
         "alias should appear on server A\ncontent: {aliases_a}"
     );
 
+    println!("  Server A: alias 'pipealias' present (sync worked!)");
+    println!("  Checking for confirmation e-mail (captured by mock sendmail)...");
     // Verify confirmation e-mail was sent (captured by mock sendmail).
     let mock_mail_dir = fixture.base_b().join("var/lib/alias_sync/mock_mail");
     let mail_files: Vec<_> = fs::read_dir(&mock_mail_dir)
@@ -802,25 +874,32 @@ fn pipe_subcommand_full_email_sync() {
         "confirmation e-mail should mention the alias\ncontent: {first_eml}"
     );
 
+    println!("  Confirmation e-mail found, mentions 'pipealias'");
     // Verify mock log on B shows sendmail was invoked.
     let log_b = read_mock_log(fixture.base_b());
     assert!(
         log_b.contains("sendmail"),
         "mock log on B should show sendmail invocation\nlog: {log_b}"
     );
+    println!("  Mock log confirms sendmail was invoked");
+    println!("  PASSED");
 }
 
 /// Pipe with empty SASL user — should silently drop (exit 0, no alias).
 #[test]
 fn pipe_unauthenticated_silent_drop() {
+    println!("\n=== pipe_unauthenticated_silent_drop ===");
     // Single server: auth check fires before sync, no daemon needed.
     let tmp = tempfile::tempdir().expect("tempdir");
     let base = tmp.path();
+    println!("  Tempdir: {}", base.display());
 
     let port = find_free_port();
     let (key, cert, _, peer_cert) = generate_cert_pair();
     setup_server_filesystem(base, port, 19999, &key, &cert, &peer_cert);
+    println!("  Single-server filesystem (no daemon needed, auth check fires first)");
 
+    println!("  Running 'pipe --sasl-user \"\" ...' (empty SASL user = unauthenticated)...");
     // Run pipe with empty SASL user and null stdin.
     let output = Command::new(bin_path())
         .args([
@@ -845,6 +924,7 @@ fn pipe_unauthenticated_silent_drop() {
         String::from_utf8_lossy(&output.stderr)
     );
 
+    println!("  Pipe exited 0 (silent drop, not an error to Postfix)");
     // Alias file should be unchanged (empty).
     let aliases = fs::read_to_string(base.join("var/lib/alias_sync/auto_aliases")).unwrap();
     assert!(
@@ -870,6 +950,8 @@ fn pipe_unauthenticated_silent_drop() {
             "no e-mails should be sent for unauthenticated drop"
         );
     }
+    println!("  Alias file unchanged (empty), no e-mails sent");
+    println!("  PASSED");
 }
 
 // ── Maintainer scripts ──────────────────────────────────────────────
@@ -878,9 +960,12 @@ fn pipe_unauthenticated_silent_drop() {
 /// mock filesystem. Verify files are created then cleaned up.
 #[test]
 fn maintainer_scripts_postinst_and_postrm() {
+    println!("\n=== maintainer_scripts_postinst_and_postrm ===");
     let tmp = tempfile::tempdir().expect("tempdir");
     let base = tmp.path();
+    println!("  Tempdir: {}", base.display());
 
+    println!("  Setting up mock filesystem (symlinks, passwd, postinst/postrm links)...");
     // Create mock symlinks and empty passwd.
     create_mock_symlinks(base);
     fs::create_dir_all(base.join("etc")).unwrap();
@@ -901,6 +986,7 @@ fn maintainer_scripts_postinst_and_postrm() {
     std::os::unix::fs::symlink(maintainer_scripts_bin(), &postrm_link).unwrap();
 
     // ── Phase 1: postinst configure ──────────────────────────────
+    println!("  Phase 1: Running 'postinst configure' (DPKG_ROOT={})...", base.display());
 
     let output = Command::new(&postinst_link)
         .arg("configure")
@@ -917,6 +1003,8 @@ fn maintainer_scripts_postinst_and_postrm() {
         "postinst configure should exit 0\nstderr: {stderr}"
     );
 
+    println!("  postinst exited successfully");
+    println!("  Verifying postinst created expected files...");
     // Config and certs should exist.
     assert!(
         base.join("etc/alias_sync/config.toml").exists(),
@@ -944,6 +1032,9 @@ fn maintainer_scripts_postinst_and_postrm() {
         "config should contain listen_port = 9001\ncontent: {config}"
     );
 
+    println!("  config.toml, server.key, server.crt, auto_aliases all exist");
+    println!("  Config contains listen_port = 9001");
+    println!("  Checking mock log for expected commands (getent/adduser, systemctl, chown/chmod)...");
     // Verify mock log shows expected commands.
     let log = read_mock_log(base);
     assert!(
@@ -959,7 +1050,10 @@ fn maintainer_scripts_postinst_and_postrm() {
         "mock log should show ownership commands\nlog: {log}"
     );
 
+    println!("  Mock log confirms: user creation, systemctl, ownership commands ran");
+
     // ── Phase 2: postrm purge ────────────────────────────────────
+    println!("  Phase 2: Running 'postrm purge' (simulating dpkg --purge)...");
 
     let output2 = Command::new(&postrm_link)
         .arg("purge")
@@ -974,6 +1068,8 @@ fn maintainer_scripts_postinst_and_postrm() {
         "postrm purge should exit 0\nstderr: {stderr2}"
     );
 
+    println!("  postrm purge exited successfully");
+    println!("  Verifying purge removed files...");
     // Config and certs should be removed.
     assert!(
         !base.join("etc/alias_sync/config.toml").exists(),
@@ -990,10 +1086,13 @@ fn maintainer_scripts_postinst_and_postrm() {
         "auto_aliases should be removed after purge"
     );
 
+    println!("  config.toml, server.key, auto_aliases all removed");
     // Mock log should show deluser (user removal).
     let log2 = read_mock_log(base);
     assert!(
         log2.contains("deluser"),
         "mock log should show deluser after purge\nlog: {log2}"
     );
+    println!("  Mock log confirms deluser ran (user cleaned up)");
+    println!("  PASSED");
 }
