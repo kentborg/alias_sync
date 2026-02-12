@@ -109,6 +109,5 @@ impl AliasFile {
 }
 
 #[cfg(test)]
-#[allow(clippy::unwrap_used, clippy::indexing_slicing)]
 #[path = "types_tests.rs"]
 mod tests;

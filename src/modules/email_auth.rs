@@ -42,6 +42,5 @@ pub fn validate_pipe_auth(sasl_user: &str, destination: &str) -> Result<(), Auth
 }
 
 #[cfg(test)]
-#[allow(clippy::unwrap_used)]
 #[path = "email_auth_tests.rs"]
 mod tests;

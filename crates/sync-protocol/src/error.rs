@@ -46,6 +46,5 @@ pub enum SyncError {
 }
 
 #[cfg(test)]
-#[allow(clippy::unwrap_used)]
 #[path = "error_tests.rs"]
 mod tests;

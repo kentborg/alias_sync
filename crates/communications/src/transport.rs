@@ -157,6 +157,5 @@ fn is_timeout(e: &std::io::Error) -> bool {
 }
 
 #[cfg(test)]
-#[allow(clippy::unwrap_used)]
 #[path = "transport_tests.rs"]
 mod tests;

@@ -59,6 +59,5 @@ fn escape_em_dash(s: &str) -> String {
 }
 
 #[cfg(test)]
-#[allow(clippy::unwrap_used, clippy::expect_used)]
 #[path = "serialize_tests.rs"]
 mod tests;

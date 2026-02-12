@@ -217,6 +217,5 @@ impl Config {
 }
 
 #[cfg(test)]
-#[allow(clippy::unwrap_used)]
 #[path = "runtime_config_tests.rs"]
 mod tests;

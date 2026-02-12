@@ -203,6 +203,5 @@ impl PeerListener {
 }
 
 #[cfg(test)]
-#[allow(clippy::unwrap_used)]
 #[path = "listener_tests.rs"]
 mod tests;

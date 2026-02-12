@@ -1186,6 +1186,5 @@ fn run_recovery(
 // ── Tests ───────────────────────────────────────────────────────────
 
 #[cfg(test)]
-#[allow(clippy::unwrap_used, clippy::indexing_slicing)]
 #[path = "application_tests.rs"]
 mod tests;

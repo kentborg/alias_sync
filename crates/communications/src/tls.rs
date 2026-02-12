@@ -410,6 +410,5 @@ pub(crate) mod test_support {
 }
 
 #[cfg(test)]
-#[allow(clippy::unwrap_used)]
 #[path = "tls_tests.rs"]
 mod tests;

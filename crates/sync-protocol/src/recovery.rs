@@ -104,6 +104,5 @@ impl<S: SyncStorage, J: TransactionStore<S::Data, S::Fingerprint>, L: SyncLock>
 }
 
 #[cfg(test)]
-#[allow(clippy::unwrap_used)]
 #[path = "recovery_tests.rs"]
 mod tests;

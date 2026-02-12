@@ -680,6 +680,5 @@ pub fn prepend_base_path_to_path(base_path: &Path) {
 // ── Tests ────────────────────────────────────────────────────────────
 
 #[cfg(test)]
-#[allow(clippy::unwrap_used, clippy::indexing_slicing)]
 #[path = "installation_tests.rs"]
 mod tests;

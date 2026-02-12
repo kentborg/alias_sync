@@ -253,6 +253,5 @@ fn run_command(program: &str, args: &[&str]) -> Result<(), PostfixError> {
 }
 
 #[cfg(test)]
-#[allow(clippy::unwrap_used, clippy::indexing_slicing)]
 #[path = "postfix_tests.rs"]
 mod tests;

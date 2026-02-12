@@ -30,6 +30,5 @@ pub fn decode_response(bytes: &[u8]) -> Result<SyncResponse, SyncError> {
 }
 
 #[cfg(test)]
-#[allow(clippy::unwrap_used)]
 #[path = "codec_tests.rs"]
 mod tests;

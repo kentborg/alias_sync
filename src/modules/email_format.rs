@@ -176,6 +176,5 @@ fn truncate_bytes(data: &[u8], max: usize) -> &[u8] {
 }
 
 #[cfg(test)]
-#[allow(clippy::unwrap_used)]
 #[path = "email_format_tests.rs"]
 mod tests;

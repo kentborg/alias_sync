@@ -68,6 +68,5 @@ pub fn read_frame(reader: &mut dyn Read) -> Result<Vec<u8>, TransportError> {
 }
 
 #[cfg(test)]
-#[allow(clippy::unwrap_used)]
 #[path = "framing_tests.rs"]
 mod tests;

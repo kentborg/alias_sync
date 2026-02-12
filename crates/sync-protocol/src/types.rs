@@ -67,6 +67,5 @@ pub enum RecoveryAction {
 }
 
 #[cfg(test)]
-#[allow(clippy::unwrap_used)]
 #[path = "types_tests.rs"]
 mod tests;

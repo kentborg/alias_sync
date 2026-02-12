@@ -1,3 +1,5 @@
+#![allow(clippy::unwrap_used)]
+
 use crate::SyncEngine;
 use crate::test_support::{
     LoopbackTransport, MockLock, MockStorage, MockTransactionStore, MockTransport,

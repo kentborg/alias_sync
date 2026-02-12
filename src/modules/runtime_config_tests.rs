@@ -1,3 +1,5 @@
+#![allow(clippy::unwrap_used)]
+
 use super::*;
 use crate::modules::constants::{DEBUG_BASE_PATH_A, DEBUG_BASE_PATH_B};
 use std::os::unix::fs::PermissionsExt;

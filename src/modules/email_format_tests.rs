@@ -1,3 +1,5 @@
+#![allow(clippy::unwrap_used)]
+
 use super::*;
 
 // ── parse_alias_request tests ────────────────────────────────────

@@ -50,6 +50,5 @@ impl<S: SyncStorage, J: TransactionStore<S::Data, S::Fingerprint>, L: SyncLock>
 pub(crate) mod test_support;
 
 #[cfg(test)]
-#[allow(clippy::unwrap_used)]
 #[path = "lib_tests.rs"]
 mod integration_tests;

@@ -1,3 +1,5 @@
+#![allow(clippy::unwrap_used, clippy::indexing_slicing)]
+
 use super::*;
 
 // SAFETY: Tests run single-threaded per process (cargo test default).

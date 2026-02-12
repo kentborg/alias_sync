@@ -51,6 +51,5 @@ impl fmt::Display for TransportError {
 }
 
 #[cfg(test)]
-#[allow(clippy::unwrap_used)]
 #[path = "error_tests.rs"]
 mod tests;

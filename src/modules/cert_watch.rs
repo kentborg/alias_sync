@@ -237,6 +237,5 @@ fn check_expiry_warnings(material: &CertMaterial, config_dir: &Path) {
 }
 
 #[cfg(test)]
-#[allow(clippy::unwrap_used, clippy::expect_used)]
 #[path = "cert_watch_tests.rs"]
 mod tests;
