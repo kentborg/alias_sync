@@ -1,7 +1,7 @@
 #![allow(clippy::unwrap_used)]
 
 use super::*;
-use crate::tls::test_support::generate_test_cert;
+use crate::tls::test_support::{generate_expired_cert, generate_test_cert};
 
 #[test]
 fn parse_valid_material() {
@@ -95,6 +95,42 @@ fn peer_expiry_none_in_degraded() {
             .unwrap();
 
     assert!(material.peer_expiry().unwrap().is_none());
+}
+
+#[test]
+fn expired_server_cert_has_negative_days() {
+    let server = generate_expired_cert("expired-server");
+    let material =
+        CertMaterial::from_pem(server.key_pem.as_bytes(), server.cert_pem.as_bytes(), None)
+            .unwrap();
+
+    let expiry = material.server_expiry().unwrap();
+    assert_eq!(expiry.cn, "expired-server");
+    assert!(
+        expiry.days_remaining < 0,
+        "expected negative days_remaining for expired cert, got: {}",
+        expiry.days_remaining
+    );
+}
+
+#[test]
+fn expired_peer_cert_has_negative_days() {
+    let server = generate_test_cert("server-a");
+    let peer = generate_expired_cert("expired-peer");
+    let material = CertMaterial::from_pem(
+        server.key_pem.as_bytes(),
+        server.cert_pem.as_bytes(),
+        Some(peer.cert_pem.as_bytes()),
+    )
+    .unwrap();
+
+    let expiry = material.peer_expiry().unwrap().unwrap();
+    assert_eq!(expiry.cn, "expired-peer");
+    assert!(
+        expiry.days_remaining < 0,
+        "expected negative days_remaining for expired cert, got: {}",
+        expiry.days_remaining
+    );
 }
 
 #[test]

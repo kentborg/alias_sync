@@ -405,6 +405,23 @@ pub(crate) mod test_support {
             key_pem: key_pair.serialize_pem(),
         }
     }
+
+    /// Generate a self-signed certificate that expired in the past.
+    pub fn generate_expired_cert(cn: &str) -> TestCertPair {
+        let key_pair = rcgen::KeyPair::generate().expect("keygen failed");
+        let mut params =
+            rcgen::CertificateParams::new(vec!["localhost".to_string()]).expect("params failed");
+        params
+            .distinguished_name
+            .push(rcgen::DnType::CommonName, cn);
+        params.not_before = rcgen::date_time_ymd(2020, 1, 1);
+        params.not_after = rcgen::date_time_ymd(2021, 1, 1);
+        let cert = params.self_signed(&key_pair).expect("self-sign failed");
+        TestCertPair {
+            cert_pem: cert.pem(),
+            key_pem: key_pair.serialize_pem(),
+        }
+    }
 }
 
 #[cfg(test)]
