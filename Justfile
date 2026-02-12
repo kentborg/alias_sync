@@ -98,39 +98,13 @@ deb-arm64:
     echo "Remove this guard when ready." && \
     exit 1
 
-# Build .deb package for host architecture.  TODO: Why is this a script and not in a Rust program?
+# Build .deb package for host architecture.
 # cargo-deb cannot handle binary maintainer scripts (it requires UTF-8),
 # so we build the .deb first, then inject the compiled maintainer_scripts
 # binary as postinst/prerm/postrm into the control archive.
 build-deb: build-release
-    #!/usr/bin/env bash
-    set -euo pipefail
     cargo deb --no-build
-    DEB=$(realpath $(ls -t target/debian/alias-sync_*.deb | head -1))
-    SRCBIN=$(realpath target/release/maintainer_scripts)
-    WORK=$(mktemp -d)
-    trap "rm -rf $WORK" EXIT
-    cd "$WORK"
-    ar x "$DEB"
-    mkdir control_dir
-    # Handle any compression format (gz, xz, zst)
-    CTRL=$(ls control.tar.*)
-    tar -C control_dir -xf "$CTRL"
-    cp "$SRCBIN" control_dir/postinst
-    cp "$SRCBIN" control_dir/prerm
-    cp "$SRCBIN" control_dir/postrm
-    chmod 755 control_dir/postinst control_dir/prerm control_dir/postrm
-    # Repack control archive in same format
-    EXT="${CTRL#control.tar.}"
-    case "$EXT" in
-        gz)  tar -C control_dir -czf control.tar.gz . ;;
-        xz)  tar -C control_dir -cJf control.tar.xz . ;;
-        zst) tar -C control_dir --zstd -cf control.tar.zst . ;;
-        *)   tar -C control_dir -czf control.tar.gz . ;;
-    esac
-    # Rebuild .deb (order matters: debian-binary first)
-    ar rcs "$DEB" debian-binary control.tar.* data.tar.*
-    echo "Built: $DEB"
+    ./target/release/inject_deb_scripts target/debian target/release/maintainer_scripts
 
 # Clean build artifacts
 clean:
