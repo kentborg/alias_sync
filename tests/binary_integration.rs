@@ -619,6 +619,12 @@ fn new_alias_full_sync() {
     let _guard = DaemonGuard::new(start_daemon(fixture.base_a()));
     println!("  Daemon A running");
 
+    // Show alias files before.
+    let before_b = fs::read_to_string(fixture.base_b().join("var/lib/alias_sync/auto_aliases")).unwrap();
+    let before_a = fs::read_to_string(fixture.base_a().join("var/lib/alias_sync/auto_aliases")).unwrap();
+    println!("  Server A auto_aliases BEFORE: {:?}", if before_a.is_empty() { "(empty)" } else { &before_a });
+    println!("  Server B auto_aliases BEFORE: {:?}", if before_b.is_empty() { "(empty)" } else { &before_b });
+
     println!("  Running 'new-alias testalias user@example.com Integration test alias' from server B...");
     // Create alias from server B.
     let output = Command::new(bin_path())
@@ -657,8 +663,7 @@ fn new_alias_full_sync() {
         "destination should appear on server B\ncontent: {aliases_b}"
     );
 
-    println!("  Server B: alias file contains 'testalias' -> 'user@example.com'");
-    println!("  Checking alias file on server A (responder/daemon)...");
+    println!("  Server B auto_aliases AFTER:\n{aliases_b}");
     // Verify alias file on A (the responder/daemon).
     let aliases_a =
         fs::read_to_string(fixture.base_a().join("var/lib/alias_sync/auto_aliases")).unwrap();
@@ -667,7 +672,7 @@ fn new_alias_full_sync() {
         "alias should appear on server A\ncontent: {aliases_a}"
     );
 
-    println!("  Server A: alias file also contains 'testalias' (sync worked!)");
+    println!("  Server A auto_aliases AFTER:\n{aliases_a}");
     println!("  Checking postalias ran on both servers...");
     // Verify postalias ran on B (check .db file or mock log).
     let db_b = fixture.base_b().join("var/lib/alias_sync/auto_aliases.db");
