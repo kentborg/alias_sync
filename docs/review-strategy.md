@@ -11,103 +11,108 @@ and moved on.
 This means the review needs to look not just at code quality, but at the
 seams between specs and implementation where problems are hiding.
 
-## Timing: Review in Two Stages
+## Current Status (2026-02-12)
 
-A full review now would be premature — Phase 3 (the core application logic)
-hasn't been written yet, and some foundation code may change when it's actually
-used. But Phase 3 is where specs start talking to each other: alias-file
-implements sync-protocol's traits, email_format feeds application logic,
-installation sets up what the daemon expects. Cross-spec contradictions
-discovered during Phase 3 would waste real work.
+Implementation is complete. All tests pass, CI is clean. The human has done
+a quick review pass over most of the .rs files, fixing issues as found
+(sessions 26-27). That pass covered:
 
-**Stage A (now, before Phase 3):** Spec consistency check. Cheap, fast, focused
-on catching contradictions between Phase 3 specs and between those specs and
-the already-built code they must interface with.
+### Reviewed (quick pass complete)
 
-**Stage B (after Phase 3):** Full review — both spec conformance and code
-quality — across the complete system. Findings will be actionable because
-nothing is about to change.
+Library crates:
+- crates/sync-protocol/src/ (all files)
+- crates/alias-file/src/ (all files)
+- crates/communications/src/ (all files)
 
-## Stage A: Pre-Phase-3 Spec Consistency Check
+Binary crate — leaf modules:
+- src/main.rs, src/lib.rs
+- src/modules/mod.rs, cli.rs, constants.rs, constants_tests.rs
+- src/modules/email_format.rs, email_format_tests.rs
+- src/modules/email_auth.rs, email_auth_tests.rs
+- src/modules/postfix.rs, postfix_tests.rs
+- src/modules/cert_watch.rs, cert_watch_tests.rs
 
-Run haiku agents in parallel on the Phase 3 specs. Each agent reads one spec
-plus the relevant already-built interfaces it depends on. Questions to answer:
+Binary targets:
+- src/bin/mock_commands.rs
+- src/bin/maintainer_scripts.rs
+- src/bin/inject_deb_scripts.rs
 
-- Do the Phase 3 specs agree with each other where they overlap?
-- Do they agree with the APIs/traits already implemented in sync-protocol
-  and communications?
-- Are there requirements that contradict decisions already baked into the
-  built code?
-- Are there ambiguities that would force the implementing session to guess?
+### Not Yet Reviewed (need careful attention)
 
-This is pattern-matching work — haiku is good at it, and running agents in
-parallel keeps wall-clock time short.
+These files are larger, more complex, and more dangerous — they wire
+everything together, handle system state, and make correctness promises
+that matter at install time:
 
-### Phase 3 Specs to Check
+- **src/modules/application.rs** + **application_tests.rs** — the core
+  application logic: daemon, pipe handler, new-alias CLI, sync engine
+  wiring, conflict detection, retry logic. This is where all the crates
+  meet. Largest module.
 
-- alias-file-format.md (must implement SyncStorage trait from sync-protocol)
-- email-processing.md (email_format and email_auth modules)
-- postfix-integration.md (postfix module, interacts with installation)
-- daemon-lifecycle.md (application module, wires everything together)
-- cert-management.md (cert_watch, feeds into communications crate)
+- **src/modules/installation.rs** + **installation_tests.rs** — setup,
+  postinst, prerm, postrm. Runs as root, creates users, writes config,
+  generates certs, manages Postfix integration. Must work correctly on
+  first run (the whole point of this project).
 
-### Already-Built Interfaces to Check Against
+- **src/modules/runtime_config.rs** + **runtime_config_tests.rs** — config
+  file parsing, validation, debug filesystem path resolution, BASE_PATH_ENV
+  wiring. Previous session found incomplete validation here (session 8
+  lesson).
 
-- sync-protocol: SyncStorage trait, SyncEngine, TransactionStore
-- communications: PeerTransport, PeerListener, TlsState reload API
-- binary crate: constants, CLI args, runtime_config, installation entry points
+- **tests/binary_integration.rs** — end-to-end tests that run compiled
+  binaries as child processes. Complex fixture setup (two-server TLS,
+  mock symlinks, daemon lifecycle). If these tests are wrong, they give
+  false confidence.
 
-## Stage B: Post-Phase-3 Full Review
+## Review Approach for Remaining Files
 
-### Pass 1: Spec Conformance (per-spec, haiku agents, parallel)
+These files deserve more than a quick skim. Suggested approach:
 
-For each spec that has corresponding code, a haiku agent reads the spec and
-the relevant source files. It reports three categories:
+### 1. Spec Conformance Check (haiku agents, parallel)
 
-1. **Deviations** — where the code does something different from what the spec
-   says. These are the most interesting: they likely mark spec problems that
-   were silently resolved during implementation.
+For each unreviewed module, a haiku agent reads the corresponding spec(s)
+and the source. It reports:
 
-2. **Additions** — where the code does something the spec doesn't mention.
-   This is gap-filling by the implementing session. May be correct, may be
-   wrong, but the spec author never approved it.
+- **Deviations** — code does something different from spec. Likely marks
+  spec problems silently resolved during implementation.
+- **Additions** — code does something spec doesn't mention. Gap-filling
+  by the implementing session, never approved by spec author.
+- **Omissions** — spec requires something code doesn't do.
 
-3. **Omissions** — where the spec requires something the code doesn't do.
-   Could be unfinished work, could be silent disagreement with a requirement.
+Relevant spec pairings:
+- application.rs <-> specs/application.md, specs/daemon-lifecycle.md
+- installation.rs <-> specs/deb-packaging.md
+- runtime_config.rs <-> specs/runtime-config.md, specs/cli.md
+- binary_integration.rs <-> all specs (validates end-to-end behavior)
 
-Each agent gets one spec + the corresponding source files. Tight context,
-narrow question.
+### 2. Careful Human Review
 
-### Pass 2: Code Quality (per-crate, opus, sequential)
+After the spec conformance check surfaces any discrepancies, the human
+reviews each file with full attention. These are the files where a bug
+means a broken install 3,000 miles away, so speed is not the priority.
 
-After spec conformance is understood, review each crate for intrinsic quality:
-error handling, API design, edge cases, test adequacy, security. Done with
-the stronger model because these are judgment calls. Prioritized by risk:
+### 3. Code Quality (opus, sequential)
 
-1. **communications** — TLS, certificate pinning, mutual auth. Security-critical.
-2. **sync-protocol** — correctness-critical foundation.
-3. **binary crate** — installation, runtime_config, mock_commands.
-4. **alias-file** — data integrity, parsing correctness.
+For judgment calls — error handling adequacy, edge cases, security,
+test coverage gaps — use the stronger model on focused context. One
+module at a time.
 
-Each crate is reviewed in its own session to keep context focused.
+## What's Already Been Found and Fixed
 
-## Cost Control
-
-- Haiku agents for mechanical pattern-matching (spec vs. code, spec vs. spec).
-  ~1/10 the cost of opus, run in parallel for wall-clock savings.
-- Opus for judgment calls (quality, security, design), only on focused context.
-- One crate or one spec at a time. Never load the whole project into one context.
-- Review haiku findings before spending opus time — filter noise first.
+Sessions 26-27 found and fixed during the quick review pass:
+- Tightened test assertions (was hiding bugs behind is_ok() checks)
+- De-personalized example strings
+- Moved clippy allows to _tests.rs files where they belong
+- Added chrono clock feature (was missing)
+- Added expired cert tests
+- Rewrote docs/installation.md as comprehensive guide
+- Added verbose narration to all 9 integration tests
 
 ## What Success Looks Like
 
-**Stage A:** Confidence that the Phase 3 specs are internally consistent and
-compatible with the built foundation. Any contradictions or ambiguities are
-resolved before implementation begins.
-
-**Stage B:** A list of concrete findings, categorized and prioritized:
+A list of concrete findings from the remaining files, resolved before
+the first real run:
 
 - Spec problems discovered via implementation deviations
 - Gaps where code needs to be added or corrected
 - Quality issues worth fixing before release
-- Confirmation that the full system is solid
+- Confidence that installation will work on first attempt
