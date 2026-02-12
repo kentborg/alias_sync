@@ -11,7 +11,15 @@
       "Bash(ALIAS_SYNC_BASE_PATH=./data/debug_filesystems/server-a ./data/debug_filesystems/server-a/usr/bin/getent:*)",
       "Bash(ALIAS_SYNC_BASE_PATH=./data/debug_filesystems/server-a ./data/debug_filesystems/server-a/usr/sbin/systemctl enable alias_sync.service)",
       "Bash(ALIAS_SYNC_BASE_PATH=./data/debug_filesystems/server-a ./data/debug_filesystems/server-a/usr/sbin/deluser:*)",
-      "Bash(./target/debug/mock_commands:*)"
+      "Bash(./target/debug/mock_commands:*)",
+      "Bash(git -C /home/kentborg/programming/alias_sync_claude log --oneline -5)",
+      "Bash(cargo deb:*)",
+      "Bash(cargo check:*)",
+      "Bash(for i in 1 2 3 4 5)",
+      "Bash(do cargo test --lib -p alias_sync installation)",
+      "Bash(done)",
+      "Bash(do cargo test --workspace)",
+      "Bash(dpkg:*)"
     ]
   }
 }

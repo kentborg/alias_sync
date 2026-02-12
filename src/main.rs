@@ -4,6 +4,7 @@ use clap::Parser;
 use alias_sync::modules::cli::{Cli, Command};
 #[cfg(debug_assertions)]
 use alias_sync::modules::constants::{DEBUG_BASE_PATH_A, DEBUG_BASE_PATH_B};
+use alias_sync::modules::installation;
 use alias_sync::modules::runtime_config::Config;
 
 fn main() -> Result<()> {
@@ -39,10 +40,28 @@ fn main() -> Result<()> {
         std::process::exit(1);
     }
 
+    // Prepend {base_path}/usr/sbin and {base_path}/usr/bin to PATH
+    // so that external commands resolve correctly (mocks in debug,
+    // real commands in production where base_path is /).
+    installation::prepend_base_path_to_path(&cli.base_path);
+
+    // Export BASE_PATH_ENV so child processes (postalias, etc.)
+    // inherit the base path when running under mock commands.
+    // SAFETY: Called early in main() before spawning threads.
+    unsafe {
+        std::env::set_var(
+            alias_sync::modules::constants::BASE_PATH_ENV,
+            cli.base_path.as_os_str(),
+        );
+    }
+
     // Setup runs before the config file exists; handle it separately.
-    if matches!(cli.command, Command::Setup { .. }) {
-        eprintln!("setup subcommand not yet implemented");
-        std::process::exit(1);
+    if let Command::Setup {
+        listen_port,
+        peer_address,
+    } = cli.command
+    {
+        return installation::run_setup(&cli.base_path, listen_port, peer_address);
     }
 
     // Load and validate configuration (all subcommands except setup).

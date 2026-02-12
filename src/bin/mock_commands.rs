@@ -89,6 +89,7 @@ fn run() -> Result<ExitCode> {
         "postfix" => mock_postfix(&args),
         "adduser" => mock_adduser(&base_path, &args),
         "deluser" => mock_deluser(&base_path, &args),
+        "delgroup" => mock_delgroup(&args),
         "getent" => mock_getent(&base_path, &args),
         "chown" => mock_chown(&args),
         "chmod" => mock_chmod(&args),
@@ -105,7 +106,8 @@ fn print_usage() {
     eprintln!();
     eprintln!("Or link/rename this binary to a supported command name:");
     eprintln!("  sendmail   postconf   postalias   postmap   postfix");
-    eprintln!("  adduser    deluser    getent      chown     chmod     systemctl");
+    eprintln!("  adduser    deluser    delgroup    getent    chown     chmod");
+    eprintln!("  systemctl");
     eprintln!();
     eprintln!("Symlinked commands require {BASE_PATH_ENV} environment variable.");
 }
@@ -121,6 +123,7 @@ const SBIN_COMMANDS: &[&str] = &[
     "postfix",
     "adduser",
     "deluser",
+    "delgroup",
     "systemctl",
 ];
 
@@ -160,6 +163,13 @@ fn setup_debug_trees() -> Result<ExitCode> {
             .append(true)
             .open(&passwd)
             .with_context(|| format!("touching {}", passwd.display()))?;
+
+        // Create etc/postfix/transport dummy file (if missing).
+        let transport = base.join("etc/postfix/transport");
+        if !transport.exists() {
+            fs::write(&transport, "# Mock transport file for testing\n")
+                .with_context(|| format!("creating {}", transport.display()))?;
+        }
 
         // Create symlinks in usr/sbin/.
         for cmd in SBIN_COMMANDS {
@@ -434,6 +444,13 @@ fn mock_deluser(base_path: &Path, args: &[String]) -> Result<ExitCode> {
 
     fs::write(&passwd_path, output).with_context(|| passwd_path.display().to_string())?;
 
+    Ok(ExitCode::SUCCESS)
+}
+
+// ── delgroup ─────────────────────────────────────────────────────────
+
+fn mock_delgroup(_args: &[String]) -> Result<ExitCode> {
+    // Real delgroup is silent on success.
     Ok(ExitCode::SUCCESS)
 }
 

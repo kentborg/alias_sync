@@ -26,6 +26,7 @@ name = "alias_sync"
 version = "0.1.0"
 edition = "2024"
 description = "Make creating e-mail aliases across dual mail servers easier."
+license = "MIT"
 
 [lints]
 workspace = true
@@ -47,6 +48,10 @@ syslog = "7"
 # CLI
 clap = { version = "4", features = ["derive", "env"] }
 
+# Certificate generation
+rcgen = "0.13"
+time = "0.3"
+
 # Misc
 tempfile = "3"
 
@@ -55,4 +60,36 @@ sync-protocol = { path = "crates/sync-protocol" }
 alias-file = { path = "crates/alias-file" }
 communications = { path = "crates/communications" }
 
+[[bin]]
+name = "alias_sync"
+path = "src/main.rs"
+
+[[bin]]
+name = "mock_commands"
+path = "src/bin/mock_commands.rs"
+
+[[bin]]
+name = "maintainer_scripts"
+path = "src/bin/maintainer_scripts.rs"
+
 [dev-dependencies]
+
+[package.metadata.deb]
+name = "alias-sync"
+section = "mail"
+priority = "optional"
+depends = "postfix"
+extended-description = """\
+Maintainer scripts (postinst, prerm, postrm) are compiled Rust \
+binaries, not shell scripts. Source code and documentation are \
+included in /usr/share/doc/alias-sync/."""
+# Note: maintainer-scripts are NOT listed here because cargo-deb
+# cannot handle binary (non-UTF-8) maintainer scripts. The build-deb
+# recipe injects them into the .deb control archive after cargo-deb runs.
+assets = [
+    ["target/release/alias_sync", "usr/sbin/", "755"],
+    ["packaging/alias_sync.service", "lib/systemd/system/", "644"],
+    ["packaging/README.maintainer-scripts", "usr/share/doc/alias-sync/", "644"],
+    ["src/bin/maintainer_scripts.rs", "usr/share/doc/alias-sync/source/", "644"],
+    ["src/modules/installation.rs", "usr/share/doc/alias-sync/source/", "644"],
+]

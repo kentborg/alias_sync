@@ -18,12 +18,11 @@ pub const VAR_LIB_DIR: &str = concat!("/var/lib/", env!("CARGO_PKG_NAME"));
 
 /// The managed alias file path.
 /// E.g., `"/var/lib/alias_sync/auto_aliases"` file.
-pub(crate) const ALIAS_FILE_PATH: &str =
-    concat!("/var/lib/", env!("CARGO_PKG_NAME"), "/auto_aliases");
+pub const ALIAS_FILE_PATH: &str = concat!("/var/lib/", env!("CARGO_PKG_NAME"), "/auto_aliases");
 
 /// Directory for configuration and mTLS keys.
 /// E.g., `"/etc/alias_sync"` directory
-pub(crate) const CONFIG_DIR: &str = concat!("/etc/", env!("CARGO_PKG_NAME"));
+pub const CONFIG_DIR: &str = concat!("/etc/", env!("CARGO_PKG_NAME"));
 
 /// PID file for the daemon.
 /// E.g., `"/var/run/alias_sync.pid"` file.
@@ -50,8 +49,7 @@ pub(crate) const INITIAL_RETRY_INTERVAL: Duration = Duration::from_secs(20);
 pub(crate) const MAX_RETRY_INTERVAL: Duration = Duration::from_secs(5 * 60);
 
 /// Local part of the alias-creation e-mail address.
-#[allow(dead_code)]
-pub(crate) const MAKEALIAS_ADDRESS: &str = "makeaddress";
+pub const MAKEALIAS_ADDRESS: &str = "makeaddress";
 
 /// Recipient for error notifications.
 #[allow(dead_code)]
@@ -61,16 +59,13 @@ pub(crate) const ADMIN_ADDRESS: &str = "postmaster";
 pub const BASE_PATH_ENV: &str = "ALIAS_SYNC_BASE_PATH";
 
 /// Server private key filename (under CONFIG_DIR).
-#[allow(dead_code)]
-pub(crate) const SERVER_KEY: &str = "server.key";
+pub const SERVER_KEY: &str = "server.key";
 
 /// Server certificate filename (under CONFIG_DIR).
-#[allow(dead_code)]
-pub(crate) const SERVER_CERT: &str = "server.crt";
+pub const SERVER_CERT: &str = "server.crt";
 
 /// Peer certificate filename (under CONFIG_DIR).
-#[allow(dead_code)]
-pub(crate) const PEER_CERT: &str = "peer.crt";
+pub const PEER_CERT: &str = "peer.crt";
 
 /// Debug base path for test instance A (port 8001, peers with B).
 #[cfg(debug_assertions)]

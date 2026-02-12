@@ -8,6 +8,16 @@ use serde::Deserialize;
 
 use super::constants::{ALIAS_FILE_PATH, CONFIG_DIR, SERVER_PID_PATH, SYNC_LOCK_PATH, VAR_LIB_DIR};
 
+/// Resolve a path constant relative to a base path.
+///
+/// Strips the leading `/` from the path and joins with base_path.
+/// Used by both `Config` methods and installation logic that runs
+/// before a config file exists.
+pub fn resolve_path(base_path: &Path, path: &str) -> PathBuf {
+    let stripped = path.strip_prefix('/').unwrap_or(path);
+    base_path.join(stripped)
+}
+
 /// Runtime configuration loaded from file plus CLI arguments.
 #[derive(Debug)]
 pub struct Config {
@@ -44,8 +54,7 @@ impl Config {
     /// The config file is expected at `{base_path}/etc/alias_sync/config.toml`.
     pub fn load(base_path: &Path) -> Result<Self> {
         let base_path = base_path.to_path_buf();
-        let config_file_path =
-            Self::resolve_path_static(&base_path, CONFIG_DIR).join("config.toml");
+        let config_file_path = resolve_path(&base_path, CONFIG_DIR).join("config.toml");
 
         let contents = fs::read_to_string(&config_file_path).with_context(|| {
             format!("Failed to read config file: {}", config_file_path.display())
@@ -65,17 +74,11 @@ impl Config {
         })
     }
 
-    /// Resolve a path constant relative to base_path.
+    /// Resolve a path constant relative to this config's base_path.
     ///
-    /// Strips the leading `/` from the path and joins with base_path.
+    /// Delegates to the module-level `resolve_path()` function.
     pub fn resolve_path(&self, path: &str) -> PathBuf {
-        Self::resolve_path_static(&self.base_path, path)
-    }
-
-    /// Static version for use before Config is constructed.
-    fn resolve_path_static(base_path: &Path, path: &str) -> PathBuf {
-        let stripped = path.strip_prefix('/').unwrap_or(path);
-        base_path.join(stripped)
+        resolve_path(&self.base_path, path)
     }
 
     /// Returns the resolved config directory path.
@@ -323,13 +326,13 @@ mod tests {
     #[test]
     fn test_resolve_path_production_base() {
         // Verify that base_path="/" produces real system paths.
-        let resolved = Config::resolve_path_static(Path::new("/"), "/etc/alias_sync");
+        let resolved = resolve_path(Path::new("/"), "/etc/alias_sync");
         assert_eq!(resolved, PathBuf::from("/etc/alias_sync"));
     }
 
     #[test]
     fn test_resolve_path_debug_base() {
-        let resolved = Config::resolve_path_static(Path::new(DEBUG_BASE_PATH_A), "/etc/alias_sync");
+        let resolved = resolve_path(Path::new(DEBUG_BASE_PATH_A), "/etc/alias_sync");
         assert_eq!(
             resolved,
             PathBuf::from(DEBUG_BASE_PATH_A).join("etc/alias_sync")
