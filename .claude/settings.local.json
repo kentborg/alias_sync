@@ -19,7 +19,8 @@
       "Bash(do cargo test --lib -p alias_sync installation)",
       "Bash(done)",
       "Bash(do cargo test --workspace)",
-      "Bash(dpkg:*)"
+      "Bash(dpkg:*)",
+      "WebSearch"
     ]
   }
 }

@@ -52,7 +52,6 @@ pub(crate) const MAX_RETRY_INTERVAL: Duration = Duration::from_secs(5 * 60);
 pub const MAKEALIAS_ADDRESS: &str = "makeaddress";
 
 /// Recipient for error notifications.
-#[allow(dead_code)]
 pub(crate) const ADMIN_ADDRESS: &str = "postmaster";
 
 /// Environment variable name for the base path override.
@@ -68,12 +67,13 @@ pub const SERVER_CERT: &str = "server.crt";
 pub const PEER_CERT: &str = "peer.crt";
 
 /// Certificate poll interval when degraded (peer.crt missing).
-#[allow(dead_code)]
 pub(crate) const CERT_POLL_INTERVAL_DEGRADED: Duration = Duration::from_secs(5);
 
 /// Certificate poll interval when fully operational.
-#[allow(dead_code)]
 pub(crate) const CERT_POLL_INTERVAL_HEALTHY: Duration = Duration::from_secs(30);
+
+/// Warn when a certificate expires within this many days.
+pub(crate) const CERT_EXPIRY_WARN_DAYS: i64 = 30;
 
 /// Maximum connection attempts for sync initiator (pipe/new-alias).
 #[allow(dead_code)]
@@ -123,4 +123,5 @@ mod tests {
     #[test]
     fn cert_poll_degraded_is_faster() {
         assert!(CERT_POLL_INTERVAL_DEGRADED < CERT_POLL_INTERVAL_HEALTHY);
-    }}
+    }
+}
