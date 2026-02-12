@@ -133,11 +133,9 @@ fn extract_expiry(der: &[u8]) -> Result<CertExpiry, TransportError> {
 
     // Calculate days remaining. x509_parser's ASN1Time has .timestamp().
     let expiry_ts = not_after.timestamp();
-    let now_ts = std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
-        .map(|d| d.as_secs() as i64)
-        .unwrap_or(0);
-    let days_remaining = (expiry_ts - now_ts) / 86400;
+    let now_ts = chrono::Utc::now().timestamp();
+    let remaining_secs = expiry_ts - now_ts;
+    let days_remaining = chrono::Duration::seconds(remaining_secs).num_days();
 
     Ok(CertExpiry {
         cn,
