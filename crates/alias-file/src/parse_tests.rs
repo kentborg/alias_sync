@@ -60,7 +60,21 @@ alias-b: kentborg
 ";
     let (af, warnings) = parse(input);
     assert!(warnings.is_empty());
-    assert_eq!(af.alias_count(), 2);
+    assert_eq!(af.entries.len(), 2);
+    match af.entries.first() {
+        Some(FileEntry::Conforming(a)) => {
+            assert_eq!(a.alias, "alias-a");
+            assert_eq!(a.description, "First");
+        }
+        other => panic!("expected Conforming for first entry, got {other:?}"),
+    }
+    match af.entries.last() {
+        Some(FileEntry::Conforming(a)) => {
+            assert_eq!(a.alias, "alias-b");
+            assert_eq!(a.description, "Second");
+        }
+        other => panic!("expected Conforming for second entry, got {other:?}"),
+    }
 }
 
 #[test]
@@ -95,10 +109,27 @@ old-alias: user1, user2
     let (af, warnings) = parse(input);
     assert!(warnings.is_empty());
     assert_eq!(af.header, "# header\n");
-    assert_eq!(af.alias_count(), 2); // one conforming, one legacy
-    // The stray comment is Other
     assert_eq!(af.entries.len(), 3);
-    assert!(matches!(af.entries.last(), Some(FileEntry::Other(_))));
+    match af.entries.first() {
+        Some(FileEntry::Conforming(a)) => {
+            assert_eq!(a.alias, "new-alias");
+            assert_eq!(a.description, "Conforming one");
+        }
+        other => panic!("expected Conforming for entry 0, got {other:?}"),
+    }
+    match af.entries.get(1) {
+        Some(FileEntry::LegacyAlias { alias, targets, .. }) => {
+            assert_eq!(alias, "old-alias");
+            assert_eq!(targets, &["user1", "user2"]);
+        }
+        other => panic!("expected LegacyAlias for entry 1, got {other:?}"),
+    }
+    match af.entries.get(2) {
+        Some(FileEntry::Other(text)) => {
+            assert_eq!(text, "# just a stray comment\n");
+        }
+        other => panic!("expected Other for entry 2, got {other:?}"),
+    }
 }
 
 #[test]
@@ -113,8 +144,19 @@ fn orphaned_metadata_warning() {
         warnings.first(),
         Some(ParseWarning::OrphanedMetadata { line_number: 1, .. })
     ));
-    // Both lines should be Other
     assert_eq!(af.entries.len(), 2);
+    match af.entries.first() {
+        Some(FileEntry::Other(text)) => {
+            assert_eq!(text, "# 2026-02-01 \u{2014} This has no alias after it\n");
+        }
+        other => panic!("expected Other for entry 0, got {other:?}"),
+    }
+    match af.entries.get(1) {
+        Some(FileEntry::Other(text)) => {
+            assert_eq!(text, "# just a comment\n");
+        }
+        other => panic!("expected Other for entry 1, got {other:?}"),
+    }
 }
 
 #[test]
@@ -130,21 +172,20 @@ bad-date-alias: kentborg
         warnings.first(),
         Some(ParseWarning::InvalidDate { line_number: 1, .. })
     ));
-    // The alias should be a LegacyAlias, and the metadata becomes Other
-    let mut found_legacy = false;
-    let mut found_other = false;
-    for entry in &af.entries {
-        match entry {
-            FileEntry::LegacyAlias { alias, .. } => {
-                assert_eq!(alias, "bad-date-alias");
-                found_legacy = true;
-            }
-            FileEntry::Other(_) => found_other = true,
-            _ => {}
+    assert_eq!(af.entries.len(), 2);
+    match af.entries.first() {
+        Some(FileEntry::LegacyAlias { alias, targets, .. }) => {
+            assert_eq!(alias, "bad-date-alias");
+            assert_eq!(targets, &["kentborg"]);
         }
+        other => panic!("expected LegacyAlias for entry 0, got {other:?}"),
     }
-    assert!(found_legacy, "should have LegacyAlias");
-    assert!(found_other, "should have Other for bad metadata");
+    match af.entries.get(1) {
+        Some(FileEntry::Other(text)) => {
+            assert_eq!(text, "# 9999-99-99 \u{2014} Bad date\n");
+        }
+        other => panic!("expected Other for entry 1, got {other:?}"),
+    }
 }
 
 #[test]
@@ -190,8 +231,15 @@ fn description_truncation() {
 fn description_at_limit_no_warning() {
     let desc = "x".repeat(MAX_DESCRIPTION_CHARS);
     let input = format!("# 2026-02-01 \u{2014} {desc}\nat-limit: kentborg\n\n");
-    let (_, warnings) = parse(&input);
+    let (af, warnings) = parse(&input);
     assert!(warnings.is_empty());
+    match af.entries.first() {
+        Some(FileEntry::Conforming(a)) => {
+            assert_eq!(a.alias, "at-limit");
+            assert_eq!(a.description.chars().count(), MAX_DESCRIPTION_CHARS);
+        }
+        other => panic!("expected Conforming, got {other:?}"),
+    }
 }
 
 #[test]
@@ -281,12 +329,20 @@ fn header_ends_at_first_entry() {
 first: kentborg
 
 ";
-    let (af, _) = parse(input);
+    let (af, warnings) = parse(input);
+    assert!(warnings.is_empty());
     assert_eq!(
         af.header,
         "# Auto-generated aliases managed by alias_sync\n#\n# Description line\n"
     );
-    assert_eq!(af.alias_count(), 1);
+    assert_eq!(af.entries.len(), 1);
+    match af.entries.first() {
+        Some(FileEntry::Conforming(a)) => {
+            assert_eq!(a.alias, "first");
+            assert_eq!(a.description, "First entry");
+        }
+        other => panic!("expected Conforming, got {other:?}"),
+    }
 }
 
 #[test]
@@ -294,5 +350,12 @@ fn no_trailing_newline_input() {
     let input = "# 2026-02-01 \u{2014} No trailing newline\nno-newline: kentborg";
     let (af, warnings) = parse(input);
     assert!(warnings.is_empty());
-    assert_eq!(af.alias_count(), 1);
+    assert_eq!(af.entries.len(), 1);
+    match af.entries.first() {
+        Some(FileEntry::Conforming(a)) => {
+            assert_eq!(a.alias, "no-newline");
+            assert_eq!(a.description, "No trailing newline");
+        }
+        other => panic!("expected Conforming, got {other:?}"),
+    }
 }
