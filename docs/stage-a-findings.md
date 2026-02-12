@@ -149,7 +149,7 @@ are probably fine (644), but the spec should be explicit.
 
 ## Status
 
-- [ ] H1-H4: Need spec amendments before Phase 3 implementation
-- [ ] M1: Add constants (trivial code change)
-- [ ] M2-M6: Need spec clarifications
+- [x] H1-H4: Spec amendments applied to application.md (session 19)
+- [x] M1: Constants added to constants.rs (session 19)
+- [x] M2-M6: Spec clarifications applied (session 19)
 - [ ] L1-L3: Fix during implementation or whenever convenient

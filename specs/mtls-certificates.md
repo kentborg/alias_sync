@@ -241,7 +241,9 @@ disappeared, the daemon attempts to reload:
 
 1. Read all three files.
 2. Validate: PEM parsing, key-cert pair match, expiration
-   warnings.
+   warnings. Key-cert match is verified by attempting to build a
+   rustls `ServerConfig` with the key and cert; rustls rejects
+   mismatched pairs, so no separate cryptographic check is needed.
 3. If all three are present and valid: rebuild the TLS
    configuration and swap it in (via `Arc`). Log the reload at
    info level. Switch to healthy poll interval.

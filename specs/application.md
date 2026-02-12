@@ -29,6 +29,25 @@ guidance for implementation.
 ```
 
 
+## Design Invariants
+
+Two principles govern every entry point:
+
+1. **Quick feedback**: The user hears back within seconds — a
+   confirmation that the alias was created, or an error explaining
+   why not. The program never silently queues work for later.
+
+2. **Both-or-neither**: An alias is committed on both servers or on
+   neither. If the peer is unreachable after a few quick retries,
+   nothing is written locally and the user receives an error. The
+   one exception is a mid-protocol network failure (connection drops
+   after local write, before the peer confirms); the transaction
+   file mechanism handles eventual recovery for this rare case.
+
+These apply to the pipe path (feedback via e-mail) and the CLI
+path (feedback on the terminal).
+
+
 ## Verbs
 
 Initial implementation: `add` only, add a new alias to alias files on
@@ -56,21 +75,34 @@ sends complete file content):
    environment)
 5. Program parses the e-mail to extract: alias name, source domain,
    destination, description
-6. Program checks for conflicts (see below)
-7. Program calls the sync protocol with a prepare callback that
-   adds the alias to the current file
-8. On success: send confirmation e-mail to the new alias at the source
-   domain
-9. On failure: report error (stderr back to Postfix, which
-   generates a bounce or notification)
+6. Program checks for conflicts in external alias files (see
+   Conflict Detection)
+7. Program attempts sync (which includes a conflict check against
+   the managed file under the lock). If the peer is unreachable,
+   retries up to `SYNC_CONNECT_ATTEMPTS` (3) times at
+   `SYNC_RETRY_DELAY` (2-second) intervals.
+8. On success (both servers committed): send confirmation e-mail
+   to the new alias at the source domain
+9. On failure:
+   - Peer unreachable after retries: send an error e-mail to the
+     sender via sendmail explaining the situation, exit 0 so
+     Postfix does not also bounce or defer. Nothing was written
+     locally.
+   - Conflict, bad format, or auth failure: exit with the
+     appropriate sysexits code (see cli.md). Postfix bounces with
+     the program's stderr diagnostic.
 
 
 ### CLI
 
 1. Admin runs a command on either server
-2. Program checks for conflicts
-3. Program calls the sync protocol
-4. Results reported to the terminal
+2. Program checks for conflicts in external alias files
+3. Program attempts sync (which includes a conflict check against
+   the managed file under the lock). If the peer is unreachable,
+   retries up to `SYNC_CONNECT_ATTEMPTS` (3) times at
+   `SYNC_RETRY_DELAY` (2-second) intervals.
+4. On success: report to terminal
+5. On failure: print error to stderr, exit 1
 
 
 ### Inbound, E-mail Triggered (server role)
@@ -251,7 +283,8 @@ The sync protocol's initiator calls the application to prepare
 new content, under the exclusive lock. For an `add` operation:
 
 1. Parse the current alias file
-2. Verify the new alias doesn't conflict (see below)
+2. Verify the new alias doesn't already exist in the managed file
+   (Stage 2 of Conflict Detection)
 3. Add the new entry (alias line + metadata comment)
 4. Normalize the result
 5. Return the new content
@@ -262,22 +295,43 @@ so the file cannot change between reading and sending.
 
 ## Conflict Detection
 
-Before accepting an `add`, check that the alias doesn't already
-exist in any source Postfix consults:
+Before accepting an `add`, the alias is checked in two stages:
 
-```
-postconf alias_maps
-```
+**Stage 1 — external files (before the sync lock):**
 
-Parse the result and check each listed file. If the alias exists,
-reject with details:
-- Which file contains it
-- Creation date and description (if from our managed file)
+Query `postconf alias_maps`, parse the result, and check each
+listed file (other than the managed file) for the alias name. This
+catches conflicts in `/etc/aliases` or other Postfix alias sources.
+If found, reject immediately with details about which file contains
+the conflict.
 
-This is a read-only check. The program never modifies files other
-than `ALIAS_FILE_PATH`. Neither `postalias` nor Postfix itself
-detects cross-file collisions; Postfix silently uses the first
-match in `alias_maps` order. Our own check is the only defense.
+This runs before acquiring the sync lock because it involves
+external I/O (reading other files, running postconf) and the lock
+should be held briefly.
+
+**Stage 2 — managed file (inside the prepare callback, under the
+lock):**
+
+Check the current managed alias file for a duplicate. This runs
+under the sync protocol's exclusive lock, so the file cannot
+change between reading and checking. If found, reject with the
+creation date and description from the metadata comment.
+
+The two-stage approach catches the common case (conflict in an
+external file) without holding the lock, and catches the race
+condition (alias added between stage 1 and lock acquisition)
+under the lock.
+
+Neither `postalias` nor Postfix itself detects cross-file
+collisions; Postfix silently uses the first match in `alias_maps`
+order. Our own check is the only defense.
+
+**Error reporting:**
+
+A conflict is a permanent error. For the pipe path: exit
+`EX_DATAERR` (65); Postfix bounces the message and includes the
+program's stderr diagnostic. For the CLI path: print the conflict
+details to stderr, exit 1.
 
 
 ## Post-Commit Actions
@@ -304,17 +358,44 @@ For e-mail-triggered requests, notification is via e-mail to the
 administrator. For CLI usage, errors go directly to the terminal.
 
 
-## Daemon Monitoring
+## Daemon Architecture
 
-The daemon watches the transaction file directory (using `inotify`)
-for crash recovery:
+The daemon subcommand runs four concurrent activities.
 
-1. New sent file appears -> start a timer (~2x typical
-   transaction time)
-2. Sent file disappears within timer -> done, cancel timer
-3. Timer fires, PID alive -> process is wedged, kill it
-4. Timer fires, PID dead -> orphan detected
-5. Acquire sync lock, retry the transaction from the sent file
+**Main thread**: Performs startup, spawns the other three threads,
+then waits for a shutdown signal. On receiving a signal, sets the
+shared shutdown flag and joins all threads before exiting.
+
+**Listener thread**: Runs a TLS accept loop on the configured
+port. For each inbound connection, deserializes the message type
+and dispatches:
+
+- `sync_request` → sync protocol responder (acquires lock,
+  verifies fingerprint, writes if matched)
+- `status_request` → status handler (reads alias file, computes
+  fingerprint, returns count; does not acquire the sync lock)
+
+Connections are handled one at a time. The sync lock prevents
+concurrent modifications, and typical transactions complete in
+milliseconds.
+
+**Recovery thread**: Monitors for orphaned transaction files
+(`sent.*`) indicating crashed or interrupted sync operations:
+
+1. Orphan detected (sent file exists, owning PID is dead): acquire
+   the sync lock, retry the transaction from the sent file.
+2. Retry succeeds: delete the transaction file, reset the retry
+   interval.
+3. Retry fails (peer unreachable): set a retry timer starting at
+   `INITIAL_RETRY_INTERVAL` (20 seconds), doubling on each failure,
+   capped at `MAX_RETRY_INTERVAL` (5 minutes).
+4. File disappears for any reason: cancel the timer, reset the
+   interval.
+
+Retry state is in-memory. On daemon restart, orphaned files are
+discovered fresh and retried starting with the initial interval.
+The transaction file's continued existence is the durable record
+of intent; the timer only controls pacing.
 
 The daemon performs recovery itself rather than spawning a client
 process. It already has the transport and initiator code, and
@@ -326,16 +407,61 @@ without benefit.
 Recovery runs in a dedicated thread so a panic cannot bring down
 the daemon.
 
-If recovery fails because the peer is unreachable, the daemon
-sets a retry timer starting at the normal timeout interval and
-doubling on each failure, capped at 5 minutes. A successful
-recovery (or the file disappearing for any reason) cancels the
-retry timer and resets the interval. The transaction file's
-continued existence is the durable record of intent; the timer
-only controls pacing.
+**Cert-watch thread**: Polls the three certificate files
+(`server.key`, `server.crt`, `peer.crt`) by `stat()`ing and
+comparing modification times. The poll interval depends on state:
 
-The normal case (sent file appears and disappears within seconds)
-is lightweight -- just a timer set and cancelled.
+| Constant                        | Value      | When                              |
+|---------------------------------|------------|-----------------------------------|
+| `CERT_POLL_INTERVAL_DEGRADED`   | 5 seconds  | `peer.crt` is missing             |
+| `CERT_POLL_INTERVAL_HEALTHY`    | 30 seconds | Fully operational                 |
+
+On change, reloads and validates certificates, then swaps the TLS
+configuration via the shared `Arc<RwLock<TlsState>>`. See
+mtls-certificates.md for the full reload rules.
+
+
+### Startup Sequence
+
+1. Load configuration
+2. Initialize logging (syslog, mail facility)
+3. Write PID file
+4. Load certificates, build initial TLS configuration (or enter
+   degraded mode)
+5. Start cert-watch thread
+6. Start recovery thread
+7. Start listener thread
+8. Wait for shutdown signal
+
+
+### Signal Handling
+
+**SIGTERM / SIGINT**: Trigger graceful shutdown:
+
+1. Main thread sets the shared shutdown flag (`AtomicBool`)
+2. Listener thread stops accepting new connections; finishes any
+   in-flight request
+3. Recovery thread cancels any pending retry timer
+4. Cert-watch thread exits at its next poll interval
+5. Main thread joins all three threads and exits
+
+**SIGHUP**: Not used. Certificate reloading is handled by file
+polling; the configuration file is read once at startup and does
+not change at runtime.
+
+
+### Relationship to CLI Processes
+
+The `pipe` and `new-alias` subcommands are separate short-lived
+processes, not threads within the daemon. They act as sync
+initiators: they modify the local alias file and connect outbound
+to the remote peer's daemon. The local daemon is not involved in
+locally initiated sync operations.
+
+Coordination between CLI processes and the daemon is through the
+filesystem: the sync lock file prevents concurrent modifications,
+and transaction files enable crash recovery by the daemon's
+recovery thread.
 
 
 ## Code Examples

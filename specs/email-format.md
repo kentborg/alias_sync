@@ -13,9 +13,11 @@ in seconds.
   constant (see configuration.md). The domain is whichever domain
   the user sends to; the program extracts it from `--recipient`
   for use in the confirmation e-mail.
-- **From**: The authenticated user. The local username (the part
-  before `@`) becomes the alias target (the right-hand side of the
-  alias line).
+- **From**: The authenticated user. Identity comes from `--sasl-user`
+  (the Postfix pipe macro from queue metadata), not from the From:
+  header -- see email-authentication.md. The local username (the
+  part before `@`) becomes the alias target (the right-hand side of
+  the alias line).
 - **Subject**: The alias name (becomes the left-hand side of the
   alias line)
 - **Body**: First line is the description/comment stored in the
@@ -47,11 +49,20 @@ kent-carrental: kent
 
 ## Strict Parsing
 
-The body must contain at most one line of text (ignoring trailing
-blank lines/whitespace). If the body contains additional content, the
-request is rejected with an error. This prevents silent
-misprocessing -- for example, if a future `multiaddress` command with
-extra target lines is accidentally sent to `makeaddress`.
+The program extracts the body as plain text:
+
+- If the message is a simple text/plain message, use it directly.
+- If the message is multipart, extract the text/plain part. If no
+  text/plain part exists, reject with an error.
+- Normalize CRLF line endings to LF (SMTP uses CRLF; we work with
+  LF internally).
+- Strip trailing lines that are empty or whitespace-only.
+
+After extraction, the body must contain at most one non-empty line
+of text. If additional non-empty lines remain, the request is
+rejected with an error. This prevents silent misprocessing -- for
+example, if a future `multiaddress` command with extra target lines
+is accidentally sent to `makeaddress`.
 
 
 ## Confirmation
@@ -105,6 +116,15 @@ avoiding the need to compose and send a separate error e-mail.
 When richer error content is needed (e.g., usage instructions),
 the program sends its own reply via sendmail and exits 0 so
 Postfix does not also bounce.
+
+
+## Description Pass-through
+
+The description extracted from the body is passed to the alias-file
+crate verbatim. Any necessary escaping (e.g., converting ` — ` to
+` - ` to protect the metadata comment format) is handled by the
+alias-file crate during serialization. The email_format module does
+not modify the description text.
 
 
 ## Future Verbs

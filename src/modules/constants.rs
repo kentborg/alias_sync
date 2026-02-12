@@ -67,6 +67,22 @@ pub const SERVER_CERT: &str = "server.crt";
 /// Peer certificate filename (under CONFIG_DIR).
 pub const PEER_CERT: &str = "peer.crt";
 
+/// Certificate poll interval when degraded (peer.crt missing).
+#[allow(dead_code)]
+pub(crate) const CERT_POLL_INTERVAL_DEGRADED: Duration = Duration::from_secs(5);
+
+/// Certificate poll interval when fully operational.
+#[allow(dead_code)]
+pub(crate) const CERT_POLL_INTERVAL_HEALTHY: Duration = Duration::from_secs(30);
+
+/// Maximum connection attempts for sync initiator (pipe/new-alias).
+#[allow(dead_code)]
+pub(crate) const SYNC_CONNECT_ATTEMPTS: u32 = 3;
+
+/// Delay between sync connection retry attempts.
+#[allow(dead_code)]
+pub(crate) const SYNC_RETRY_DELAY: Duration = Duration::from_secs(2);
+
 /// Debug base path for test instance A (port 8001, peers with B).
 #[cfg(debug_assertions)]
 pub const DEBUG_BASE_PATH_A: &str = "./data/debug_filesystems/server-a";
@@ -99,5 +115,12 @@ mod tests {
         assert!(!REQUEST_TIMEOUT.is_zero());
         assert!(!INITIAL_RETRY_INTERVAL.is_zero());
         assert!(!MAX_RETRY_INTERVAL.is_zero());
+        assert!(!CERT_POLL_INTERVAL_DEGRADED.is_zero());
+        assert!(!CERT_POLL_INTERVAL_HEALTHY.is_zero());
+        assert!(!SYNC_RETRY_DELAY.is_zero());
     }
-}
+
+    #[test]
+    fn cert_poll_degraded_is_faster() {
+        assert!(CERT_POLL_INTERVAL_DEGRADED < CERT_POLL_INTERVAL_HEALTHY);
+    }}

@@ -73,16 +73,18 @@ multiple sequential exchanges.
 
 ## Phase 2: Skeleton Binary and Packaging
 
-### 4. Constants module + stub CLI — PARTIALLY DONE (a1a24ac)
+### 4. Constants module + stub CLI — DONE (a1a24ac)
 
 Compile-time constants (paths, timeouts, addresses). Clap
 subcommand structure. The setup subcommand with enough
 implementation to create directories, generate certificates,
 write config, create the alias file, and call postalias.
 
-Done so far: 4-crate workspace scaffolded, module structure in
+Completed: 4-crate workspace scaffolded, module structure in
 place per code-layout.md, constants module and stub CLI exist.
-Still pending: setup subcommand implementation.
+Setup subcommand implementation landed as part of step 6
+(installation module). Constants and CLI continue to evolve as
+new features are added.
 
 ### 5. mock_commands binary — DONE
 
@@ -97,7 +99,7 @@ Dispatches on argv[0], logs all invocations to
 output. `just setup-mocks` creates symlinks and directories in
 both debug filesystem trees.
 
-### 6. .deb packaging
+### 6. .deb packaging — DONE (b6a77a7, 3d18514)
 
 The installation module (postinst/prerm/postrm logic in Rust),
 the `maintainer_scripts` binary target, the systemd service
@@ -107,6 +109,15 @@ with dpkg --root and mock commands.
 Why early: installation is hard to get right. Exercising it
 continuously from this point forward means each new feature is
 tested in a realistic installed environment.
+
+Completed: installation module (run_setup, generate_self_signed_cert,
+postinst/prerm/postrm logic, Postfix guidance prompts),
+maintainer_scripts binary target dispatching on argv[0],
+cargo-deb configuration, systemd service file. inject_deb_scripts
+binary post-processes the .deb to inject compiled maintainer
+scripts (cargo-deb can't handle non-UTF-8 scripts). Justfile
+build-deb recipe builds the .deb and injects scripts. Still
+pending: dpkg --root install testing, cross-compilation toolchain.
 
 ### 7. Runtime config — PARTIALLY DONE (16f9ea2, 7a8bced)
 
