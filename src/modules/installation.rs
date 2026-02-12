@@ -338,9 +338,9 @@ pub fn postinst_configure_first_install(base_path: &Path) -> Result<()> {
     run_cmd("systemctl", &["enable", &service_name])?;
     run_cmd("systemctl", &["start", &service_name])?;
 
-    // 6. Print remaining steps.
+    // 6. Print remaining steps and pause so the admin reads them.
     eprintln!();
-    eprintln!("=== alias-sync: remaining setup ===");
+    eprintln!("=== {PKG_NAME}: remaining setup ===");
     eprintln!();
     eprintln!("1. Exchange certificates with peer server");
     eprintln!("   Copy this server's {CONFIG_DIR}/server.crt");
@@ -350,8 +350,41 @@ pub fn postinst_configure_first_install(base_path: &Path) -> Result<()> {
     eprintln!("   The daemon is running and will detect peer.crt");
     eprintln!("   automatically. No restart needed.");
     eprintln!();
-    eprintln!("2. Add users to the {PKG_NAME} group for CLI access:");
+    // Extract peer port for display (falls back to full address if no colon).
+    let peer_port = peer_address_env
+        .rsplit_once(':')
+        .map_or(peer_address_env.as_str(), |(_, port)| port);
+    let peer_host = peer_address_env
+        .rsplit_once(':')
+        .map_or(peer_address_env.as_str(), |(host, _)| host);
+
+    eprintln!("2. Ensure both servers' ports are reachable");
+    eprintln!();
+    eprintln!("   THIS server listens on port {listen_port_env}.");
+    eprintln!("   The peer ({peer_host}) must be able to connect here.");
+    eprintln!("   -> open port {listen_port_env} inbound on this server.");
+    eprintln!();
+    eprintln!("   The PEER server listens on port {peer_port}.");
+    eprintln!("   This server must be able to connect to {peer_address_env}.");
+    eprintln!("   -> open port {peer_port} inbound on the peer server.");
+    eprintln!();
+    eprintln!("   Check on-host firewalls (ufw, nftables, etc.) and any");
+    eprintln!("   NAT/router between the two servers.");
+    eprintln!();
+    eprintln!("3. Add users to the {PKG_NAME} group for CLI access:");
     eprintln!("   sudo adduser USERNAME {PKG_NAME}");
+    eprintln!();
+    eprintln!("4. Verify with: {PKG_NAME} status");
+    eprintln!("   Run on both servers after completing all steps.");
+    eprintln!("   If the peer is unreachable, check the firewall first.");
+    eprintln!();
+
+    if std::io::IsTerminal::is_terminal(&std::io::stdin()) {
+        eprint!("Press Enter to finish installation: ");
+        io::stderr().flush()?;
+        let mut input = String::new();
+        io::stdin().read_line(&mut input)?;
+    }
 
     Ok(())
 }
