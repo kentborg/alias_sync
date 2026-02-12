@@ -3,22 +3,307 @@
 //! These tests run the compiled binary as a child process and verify
 //! end-to-end behavior that cannot be tested as unit tests.
 
-#![allow(clippy::unwrap_used, clippy::expect_used)]
+#![allow(clippy::unwrap_used, clippy::expect_used, clippy::indexing_slicing)]
 
 use std::fs;
-use std::process::{Command, Stdio};
+use std::io::Write;
+use std::net::TcpListener;
+use std::path::Path;
+use std::process::{Child, Command, Stdio};
 use std::time::{Duration, Instant};
 
-/// Path to the debug binary, set by Cargo during `cargo test`.
+// ── Binary path helpers ─────────────────────────────────────────────
+
+/// Path to the debug alias_sync binary.
 fn bin_path() -> &'static str {
     env!("CARGO_BIN_EXE_alias_sync")
 }
+
+/// Path to the debug mock_commands binary.
+fn mock_commands_bin() -> &'static str {
+    env!("CARGO_BIN_EXE_mock_commands")
+}
+
+/// Path to the debug maintainer_scripts binary.
+fn maintainer_scripts_bin() -> &'static str {
+    env!("CARGO_BIN_EXE_maintainer_scripts")
+}
+
+// ── Port allocation ─────────────────────────────────────────────────
+
+/// Find a free TCP port on localhost. Small TOCTOU race is acceptable
+/// for tests.
+fn find_free_port() -> u16 {
+    let listener = TcpListener::bind("127.0.0.1:0").expect("failed to bind ephemeral port");
+    listener.local_addr().unwrap().port()
+}
+
+// ── Mock command symlinks ───────────────────────────────────────────
+
+/// Commands that live under usr/sbin/ in the mock filesystem.
+const SBIN_COMMANDS: &[&str] = &[
+    "sendmail",
+    "postalias",
+    "postconf",
+    "postmap",
+    "postfix",
+    "adduser",
+    "deluser",
+    "delgroup",
+    "systemctl",
+];
+
+/// Commands that live under usr/bin/ in the mock filesystem.
+const BIN_COMMANDS: &[&str] = &["getent", "chown", "chmod"];
+
+/// Create mock command symlinks under `base`.
+///
+/// Creates `usr/sbin/` and `usr/bin/` directories, then symlinks each
+/// mock command name to the mock_commands binary. Also creates
+/// `var/log/` for mock command logging.
+fn create_mock_symlinks(base: &Path) {
+    let sbin_dir = base.join("usr/sbin");
+    let bin_dir = base.join("usr/bin");
+    let log_dir = base.join("var/log");
+    fs::create_dir_all(&sbin_dir).unwrap();
+    fs::create_dir_all(&bin_dir).unwrap();
+    fs::create_dir_all(&log_dir).unwrap();
+
+    let mock_bin = mock_commands_bin();
+    for cmd in SBIN_COMMANDS {
+        let link = sbin_dir.join(cmd);
+        let _ = fs::remove_file(&link);
+        std::os::unix::fs::symlink(mock_bin, &link).unwrap();
+    }
+    for cmd in BIN_COMMANDS {
+        let link = bin_dir.join(cmd);
+        let _ = fs::remove_file(&link);
+        std::os::unix::fs::symlink(mock_bin, &link).unwrap();
+    }
+}
+
+// ── Certificate generation ──────────────────────────────────────────
+
+/// Generate two EC P-256 cert/key pairs that trust each other.
+///
+/// Returns `(key_a_pem, cert_a_pem, key_b_pem, cert_b_pem)`.
+/// A's peer cert = B's server cert and vice versa.
+fn generate_cert_pair() -> (String, String, String, String) {
+    let key_a = rcgen::KeyPair::generate().unwrap();
+    let mut params_a = rcgen::CertificateParams::new(vec!["localhost".to_string()]).unwrap();
+    params_a
+        .distinguished_name
+        .push(rcgen::DnType::CommonName, "test-server-a");
+    let cert_a = params_a.self_signed(&key_a).unwrap();
+
+    let key_b = rcgen::KeyPair::generate().unwrap();
+    let mut params_b = rcgen::CertificateParams::new(vec!["localhost".to_string()]).unwrap();
+    params_b
+        .distinguished_name
+        .push(rcgen::DnType::CommonName, "test-server-b");
+    let cert_b = params_b.self_signed(&key_b).unwrap();
+
+    (
+        key_a.serialize_pem(),
+        cert_a.pem(),
+        key_b.serialize_pem(),
+        cert_b.pem(),
+    )
+}
+
+// ── Server filesystem setup ─────────────────────────────────────────
+
+/// Create a complete mock server filesystem in the given base directory.
+///
+/// Creates config, certs, alias file, mock symlinks, and mock passwd.
+fn setup_server_filesystem(
+    base: &Path,
+    port: u16,
+    peer_port: u16,
+    key_pem: &str,
+    cert_pem: &str,
+    peer_cert_pem: &str,
+) {
+    let config_dir = base.join("etc/alias_sync");
+    let var_lib_dir = base.join("var/lib/alias_sync");
+    let var_run_dir = base.join("var/run");
+    let postfix_dir = base.join("etc/postfix");
+    fs::create_dir_all(&config_dir).unwrap();
+    fs::create_dir_all(&var_lib_dir).unwrap();
+    fs::create_dir_all(&var_run_dir).unwrap();
+    fs::create_dir_all(&postfix_dir).unwrap();
+
+    // Config.
+    let config = format!("listen_port = {port}\npeer_address = \"127.0.0.1:{peer_port}\"\n");
+    fs::write(config_dir.join("config.toml"), config).unwrap();
+
+    // Certificates.
+    fs::write(config_dir.join("server.key"), key_pem).unwrap();
+    fs::write(config_dir.join("server.crt"), cert_pem).unwrap();
+    fs::write(config_dir.join("peer.crt"), peer_cert_pem).unwrap();
+
+    // Empty alias file.
+    fs::write(var_lib_dir.join("auto_aliases"), "").unwrap();
+
+    // Mock symlinks.
+    create_mock_symlinks(base);
+
+    // Empty passwd for mock user commands.
+    fs::write(base.join("etc/passwd"), "").unwrap();
+
+    // Mock mail directory (for sendmail captures).
+    fs::create_dir_all(var_lib_dir.join("mock_mail")).unwrap();
+}
+
+// ── Daemon lifecycle helpers ────────────────────────────────────────
+
+/// Start a daemon process and wait for it to be ready.
+///
+/// Returns the child process handle. Use `DaemonGuard` to ensure
+/// cleanup on test failure.
+fn start_daemon(base: &Path) -> Child {
+    let child = Command::new(bin_path())
+        .arg("--base-path")
+        .arg(base)
+        .arg("daemon")
+        .stderr(Stdio::piped())
+        .spawn()
+        .expect("failed to start daemon");
+
+    let pid_file = base.join("var/run/alias_sync.pid");
+
+    // Wait for PID file to appear (up to 5 seconds).
+    let start = Instant::now();
+    while !pid_file.exists() && start.elapsed() < Duration::from_secs(5) {
+        std::thread::sleep(Duration::from_millis(100));
+    }
+
+    if !pid_file.exists() {
+        let output = child.wait_with_output().expect("failed to collect output");
+        let stderr = String::from_utf8_lossy(&output.stderr);
+        panic!(
+            "Daemon PID file was not created within 5 seconds.\n\
+             Exit status: {:?}\nStderr: {stderr}",
+            output.status
+        );
+    }
+
+    // Extra delay for listener readiness.
+    std::thread::sleep(Duration::from_millis(200));
+
+    child
+}
+
+/// RAII guard that sends SIGTERM to a daemon on drop.
+struct DaemonGuard {
+    child: Child,
+}
+
+impl DaemonGuard {
+    fn new(child: Child) -> Self {
+        Self { child }
+    }
+}
+
+impl Drop for DaemonGuard {
+    fn drop(&mut self) {
+        // SAFETY: child.id() is a valid PID of a process we own.
+        unsafe {
+            libc::kill(self.child.id() as libc::pid_t, libc::SIGTERM);
+        }
+        // Wait up to 10 seconds for clean exit.
+        let start = Instant::now();
+        loop {
+            match self.child.try_wait() {
+                Ok(Some(_)) => break,
+                Ok(None) => {
+                    if start.elapsed() > Duration::from_secs(10) {
+                        let _ = self.child.kill();
+                        let _ = self.child.wait();
+                        break;
+                    }
+                    std::thread::sleep(Duration::from_millis(100));
+                }
+                Err(_) => break,
+            }
+        }
+    }
+}
+
+/// Wait for a child process with a timeout. Kills and panics on timeout.
+fn wait_with_timeout(child: &mut Child, timeout: Duration) -> std::process::ExitStatus {
+    let start = Instant::now();
+    loop {
+        match child.try_wait() {
+            Ok(Some(status)) => return status,
+            Ok(None) => {
+                if start.elapsed() > timeout {
+                    let _ = child.kill();
+                    let _ = child.wait();
+                    panic!("child did not exit within {timeout:?}");
+                }
+                std::thread::sleep(Duration::from_millis(100));
+            }
+            Err(e) => panic!("error waiting for child: {e}"),
+        }
+    }
+}
+
+/// Read the mock_commands log file, returning empty string if missing.
+fn read_mock_log(base: &Path) -> String {
+    let log_path = base.join("var/log/mock_commands.log");
+    fs::read_to_string(log_path).unwrap_or_default()
+}
+
+// ── Two-server fixture ──────────────────────────────────────────────
+
+/// Bundles two tempdirs, ports, and cert pair for two-server tests.
+struct TwoServerFixture {
+    dir_a: tempfile::TempDir,
+    dir_b: tempfile::TempDir,
+    #[allow(dead_code)]
+    port_a: u16,
+    #[allow(dead_code)]
+    port_b: u16,
+}
+
+impl TwoServerFixture {
+    fn new() -> Self {
+        let port_a = find_free_port();
+        let port_b = find_free_port();
+        let (key_a, cert_a, key_b, cert_b) = generate_cert_pair();
+
+        let dir_a = tempfile::tempdir().expect("tempdir for server A");
+        let dir_b = tempfile::tempdir().expect("tempdir for server B");
+
+        // A's peer cert = B's server cert, and vice versa.
+        setup_server_filesystem(dir_a.path(), port_a, port_b, &key_a, &cert_a, &cert_b);
+        setup_server_filesystem(dir_b.path(), port_b, port_a, &key_b, &cert_b, &cert_a);
+
+        Self {
+            dir_a,
+            dir_b,
+            port_a,
+            port_b,
+        }
+    }
+
+    fn base_a(&self) -> &Path {
+        self.dir_a.path()
+    }
+
+    fn base_b(&self) -> &Path {
+        self.dir_b.path()
+    }
+}
+
+// ── Tests ───────────────────────────────────────────────────────────
 
 // ── Debug-build safety guard ────────────────────────────────────────
 
 /// The `#[cfg(debug_assertions)]` safety guard in main.rs exits with an
 /// error when `--base-path` defaults to "/" (production path) in a debug
-/// build.  This prevents accidental operation against real system paths.
+/// build. This prevents accidental operation against real system paths.
 #[test]
 fn debug_build_rejects_default_base_path() {
     // "status" is an arbitrary subcommand; the guard fires before dispatch.
@@ -65,8 +350,7 @@ fn daemon_lifecycle_pid_and_clean_shutdown() {
 
     // Generate self-signed cert for TLS initialization.
     let key_pair = rcgen::KeyPair::generate().unwrap();
-    let mut params =
-        rcgen::CertificateParams::new(vec!["localhost".to_string()]).unwrap();
+    let mut params = rcgen::CertificateParams::new(vec!["localhost".to_string()]).unwrap();
     params
         .distinguished_name
         .push(rcgen::DnType::CommonName, "test-daemon");
@@ -124,7 +408,7 @@ fn daemon_lifecycle_pid_and_clean_shutdown() {
     }
 
     // The daemon sleeps in 1-second increments before checking the
-    // shutdown flag, so it should notice within ~1 second.  Allow 10
+    // shutdown flag, so it should notice within ~1 second. Allow 10
     // seconds total for thread joining.
     let status = wait_with_timeout(&mut child, Duration::from_secs(10));
     assert!(
@@ -139,24 +423,577 @@ fn daemon_lifecycle_pid_and_clean_shutdown() {
     );
 }
 
-/// Wait for a child process with a timeout.  Kills and panics on timeout.
-fn wait_with_timeout(
-    child: &mut std::process::Child,
-    timeout: Duration,
-) -> std::process::ExitStatus {
-    let start = Instant::now();
-    loop {
-        match child.try_wait() {
-            Ok(Some(status)) => return status,
-            Ok(None) => {
-                if start.elapsed() > timeout {
-                    let _ = child.kill();
-                    let _ = child.wait();
-                    panic!("child did not exit within {timeout:?}");
-                }
-                std::thread::sleep(Duration::from_millis(100));
-            }
-            Err(e) => panic!("error waiting for child: {e}"),
-        }
+// ── Setup subcommand ────────────────────────────────────────────────
+
+/// Run `setup` against a bare tempdir, verify it creates all expected
+/// files. Then run again to verify idempotency (certs preserved).
+#[test]
+fn setup_subcommand_creates_filesystem() {
+    let tmp = tempfile::tempdir().expect("tempdir");
+    let base = tmp.path();
+
+    // Only create mock symlinks — no config, certs, or alias file.
+    create_mock_symlinks(base);
+
+    // Run setup with explicit port and peer address (non-interactive).
+    let output = Command::new(bin_path())
+        .args([
+            "--base-path",
+            base.to_str().unwrap(),
+            "setup",
+            "--listen-port",
+            "9001",
+            "--peer-address",
+            "peer.example.com:9002",
+        ])
+        .stdin(Stdio::null())
+        .output()
+        .expect("failed to run setup");
+
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert!(
+        output.status.success(),
+        "setup should exit 0, got {:?}\nstderr: {stderr}",
+        output.status
+    );
+
+    // Verify created files.
+    let config_file = base.join("etc/alias_sync/config.toml");
+    let key_file = base.join("etc/alias_sync/server.key");
+    let cert_file = base.join("etc/alias_sync/server.crt");
+    let alias_file = base.join("var/lib/alias_sync/auto_aliases");
+    let alias_db = base.join("var/lib/alias_sync/auto_aliases.db");
+
+    assert!(config_file.exists(), "config.toml should exist");
+    assert!(key_file.exists(), "server.key should exist");
+    assert!(cert_file.exists(), "server.crt should exist");
+    assert!(alias_file.exists(), "auto_aliases should exist");
+    assert!(
+        alias_db.exists(),
+        "auto_aliases.db should exist (postalias ran)"
+    );
+
+    // Verify config content.
+    let config = fs::read_to_string(&config_file).unwrap();
+    assert!(
+        config.contains("listen_port = 9001"),
+        "config should contain listen_port = 9001, got: {config}"
+    );
+    assert!(
+        config.contains("peer_address = \"peer.example.com:9002\""),
+        "config should contain peer_address, got: {config}"
+    );
+
+    // Verify key is valid PEM.
+    let key_content = fs::read_to_string(&key_file).unwrap();
+    assert!(
+        key_content.contains("BEGIN PRIVATE KEY"),
+        "server.key should be PEM-encoded"
+    );
+
+    // Verify postalias ran via mock log.
+    let log = read_mock_log(base);
+    assert!(
+        log.contains("postalias"),
+        "mock log should show postalias invocation, got: {log}"
+    );
+
+    // ── Idempotency: run setup again, verify certs unchanged ────
+
+    let key_before = fs::read_to_string(&key_file).unwrap();
+    let config_before = fs::read_to_string(&config_file).unwrap();
+
+    let output2 = Command::new(bin_path())
+        .args([
+            "--base-path",
+            base.to_str().unwrap(),
+            "setup",
+            "--listen-port",
+            "9999",
+            "--peer-address",
+            "other:9999",
+        ])
+        .stdin(Stdio::null())
+        .output()
+        .expect("failed to run setup (second time)");
+
+    assert!(output2.status.success(), "second setup should also exit 0");
+
+    let key_after = fs::read_to_string(&key_file).unwrap();
+    let config_after = fs::read_to_string(&config_file).unwrap();
+
+    assert_eq!(
+        key_before, key_after,
+        "server.key should be preserved on second setup"
+    );
+    assert_eq!(
+        config_before, config_after,
+        "config.toml should be preserved on second setup"
+    );
+}
+
+// ── Status subcommand ───────────────────────────────────────────────
+
+/// Start daemon A, run status from B, verify healthy connection.
+#[test]
+fn status_with_running_daemon() {
+    let fixture = TwoServerFixture::new();
+    let _guard = DaemonGuard::new(start_daemon(fixture.base_a()));
+
+    // Run status from B (which peers with A).
+    let output = Command::new(bin_path())
+        .args(["--base-path", fixture.base_b().to_str().unwrap(), "status"])
+        .output()
+        .expect("failed to run status");
+
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    let stderr = String::from_utf8_lossy(&output.stderr);
+
+    assert!(
+        output.status.success(),
+        "status should exit 0\nstdout: {stdout}\nstderr: {stderr}"
+    );
+
+    // Status output should report peer connectivity.
+    assert!(
+        stdout.contains("Peer: ok"),
+        "status should show peer as ok\nstdout: {stdout}"
+    );
+
+    // Both alias files are empty, so fingerprints should match.
+    assert!(
+        stdout.contains("Consistency: ok"),
+        "status should show matching fingerprints\nstdout: {stdout}"
+    );
+}
+
+// ── New-alias subcommand ────────────────────────────────────────────
+
+/// Start daemon A, create alias from B, verify it appears on both sides.
+#[test]
+fn new_alias_full_sync() {
+    let fixture = TwoServerFixture::new();
+    let _guard = DaemonGuard::new(start_daemon(fixture.base_a()));
+
+    // Create alias from server B.
+    let output = Command::new(bin_path())
+        .args([
+            "--base-path",
+            fixture.base_b().to_str().unwrap(),
+            "new-alias",
+            "testalias",
+            "user@example.com",
+            "Integration",
+            "test",
+            "alias",
+        ])
+        .output()
+        .expect("failed to run new-alias");
+
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    let stderr = String::from_utf8_lossy(&output.stderr);
+
+    assert!(
+        output.status.success(),
+        "new-alias should exit 0\nstdout: {stdout}\nstderr: {stderr}"
+    );
+
+    // Verify alias file on B (the initiator).
+    let aliases_b =
+        fs::read_to_string(fixture.base_b().join("var/lib/alias_sync/auto_aliases")).unwrap();
+    assert!(
+        aliases_b.contains("testalias"),
+        "alias should appear on server B\ncontent: {aliases_b}"
+    );
+    assert!(
+        aliases_b.contains("user@example.com"),
+        "destination should appear on server B\ncontent: {aliases_b}"
+    );
+
+    // Verify alias file on A (the responder/daemon).
+    let aliases_a =
+        fs::read_to_string(fixture.base_a().join("var/lib/alias_sync/auto_aliases")).unwrap();
+    assert!(
+        aliases_a.contains("testalias"),
+        "alias should appear on server A\ncontent: {aliases_a}"
+    );
+
+    // Verify postalias ran on B (check .db file or mock log).
+    let db_b = fixture.base_b().join("var/lib/alias_sync/auto_aliases.db");
+    assert!(
+        db_b.exists(),
+        "postalias should have created .db on server B"
+    );
+
+    // Verify postalias ran on A (daemon side).
+    let db_a = fixture.base_a().join("var/lib/alias_sync/auto_aliases.db");
+    assert!(
+        db_a.exists(),
+        "postalias should have created .db on server A"
+    );
+
+    // Verify mock log on B shows postalias.
+    let log_b = read_mock_log(fixture.base_b());
+    assert!(
+        log_b.contains("postalias"),
+        "mock log on B should show postalias\nlog: {log_b}"
+    );
+}
+
+/// Create an alias, then try to create the same alias again — should fail.
+#[test]
+fn new_alias_conflict_detection() {
+    let fixture = TwoServerFixture::new();
+    let _guard = DaemonGuard::new(start_daemon(fixture.base_a()));
+
+    // First alias creation should succeed.
+    let output1 = Command::new(bin_path())
+        .args([
+            "--base-path",
+            fixture.base_b().to_str().unwrap(),
+            "new-alias",
+            "conflictalias",
+            "user@example.com",
+            "First",
+            "version",
+        ])
+        .output()
+        .expect("failed to run first new-alias");
+
+    assert!(
+        output1.status.success(),
+        "first new-alias should succeed: {:?}\nstderr: {}",
+        output1.status,
+        String::from_utf8_lossy(&output1.stderr)
+    );
+
+    // Verify the alias exists.
+    let aliases =
+        fs::read_to_string(fixture.base_b().join("var/lib/alias_sync/auto_aliases")).unwrap();
+    assert!(
+        aliases.contains("conflictalias"),
+        "alias should exist after first creation"
+    );
+
+    // Second alias creation (same name) should fail.
+    let output2 = Command::new(bin_path())
+        .args([
+            "--base-path",
+            fixture.base_b().to_str().unwrap(),
+            "new-alias",
+            "conflictalias",
+            "other@example.com",
+            "Second",
+            "version",
+        ])
+        .output()
+        .expect("failed to run second new-alias");
+
+    assert!(
+        !output2.status.success(),
+        "second new-alias with same name should fail"
+    );
+
+    let stderr2 = String::from_utf8_lossy(&output2.stderr);
+    assert!(
+        stderr2.contains("already exists"),
+        "error should mention 'already exists'\nstderr: {stderr2}"
+    );
+
+    // Verify original destination is preserved.
+    let aliases_after =
+        fs::read_to_string(fixture.base_b().join("var/lib/alias_sync/auto_aliases")).unwrap();
+    assert!(
+        aliases_after.contains("user@example.com"),
+        "original destination should be preserved"
+    );
+    assert!(
+        !aliases_after.contains("other@example.com"),
+        "conflicting destination should NOT appear"
+    );
+}
+
+// ── Pipe subcommand ─────────────────────────────────────────────────
+
+/// Pipe an e-mail, verify alias created on both sides, confirmation sent.
+#[test]
+fn pipe_subcommand_full_email_sync() {
+    let fixture = TwoServerFixture::new();
+    let _guard = DaemonGuard::new(start_daemon(fixture.base_a()));
+
+    // Compose a minimal RFC 5322 e-mail.
+    let email = b"From: user@example.com\r\n\
+                  Subject: pipealias\r\n\
+                  Content-Type: text/plain\r\n\
+                  \r\n\
+                  A test description for pipe\r\n";
+
+    // Run pipe on server B. The SASL user must match the recipient
+    // for validate_pipe_auth to pass.
+    let mut child = Command::new(bin_path())
+        .args([
+            "--base-path",
+            fixture.base_b().to_str().unwrap(),
+            "pipe",
+            "--sasl-user",
+            "user@example.com",
+            "--sender",
+            "user@example.com",
+            "--recipient",
+            "user@example.com",
+        ])
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .expect("failed to start pipe");
+
+    // Write the e-mail to stdin and close the pipe.
+    let mut stdin = child.stdin.take().unwrap();
+    stdin.write_all(email).unwrap();
+    drop(stdin);
+
+    let output = child.wait_with_output().expect("failed to wait for pipe");
+    let stderr = String::from_utf8_lossy(&output.stderr);
+
+    assert!(
+        output.status.success(),
+        "pipe should exit 0\nstderr: {stderr}"
+    );
+
+    // Verify alias on B (initiator).
+    let aliases_b =
+        fs::read_to_string(fixture.base_b().join("var/lib/alias_sync/auto_aliases")).unwrap();
+    assert!(
+        aliases_b.contains("pipealias"),
+        "alias should appear on server B\ncontent: {aliases_b}"
+    );
+
+    // Verify alias on A (responder/daemon).
+    let aliases_a =
+        fs::read_to_string(fixture.base_a().join("var/lib/alias_sync/auto_aliases")).unwrap();
+    assert!(
+        aliases_a.contains("pipealias"),
+        "alias should appear on server A\ncontent: {aliases_a}"
+    );
+
+    // Verify confirmation e-mail was sent (captured by mock sendmail).
+    let mock_mail_dir = fixture.base_b().join("var/lib/alias_sync/mock_mail");
+    let mail_files: Vec<_> = fs::read_dir(&mock_mail_dir)
+        .expect("mock_mail dir should exist")
+        .filter_map(|e| e.ok())
+        .filter(|e| {
+            e.path()
+                .extension()
+                .map(|ext| ext == "eml")
+                .unwrap_or(false)
+        })
+        .collect();
+
+    assert!(
+        !mail_files.is_empty(),
+        "at least one .eml file should exist (confirmation e-mail)"
+    );
+
+    // The confirmation should mention the alias name.
+    let first_eml = fs::read_to_string(mail_files[0].path()).unwrap();
+    assert!(
+        first_eml.contains("pipealias"),
+        "confirmation e-mail should mention the alias\ncontent: {first_eml}"
+    );
+
+    // Verify mock log on B shows sendmail was invoked.
+    let log_b = read_mock_log(fixture.base_b());
+    assert!(
+        log_b.contains("sendmail"),
+        "mock log on B should show sendmail invocation\nlog: {log_b}"
+    );
+}
+
+/// Pipe with empty SASL user — should silently drop (exit 0, no alias).
+#[test]
+fn pipe_unauthenticated_silent_drop() {
+    // Single server: auth check fires before sync, no daemon needed.
+    let tmp = tempfile::tempdir().expect("tempdir");
+    let base = tmp.path();
+
+    let port = find_free_port();
+    let (key, cert, _, peer_cert) = generate_cert_pair();
+    setup_server_filesystem(base, port, 19999, &key, &cert, &peer_cert);
+
+    // Run pipe with empty SASL user and null stdin.
+    let output = Command::new(bin_path())
+        .args([
+            "--base-path",
+            base.to_str().unwrap(),
+            "pipe",
+            "--sasl-user",
+            "",
+            "--sender",
+            "user@example.com",
+            "--recipient",
+            "user@example.com",
+        ])
+        .stdin(Stdio::null())
+        .output()
+        .expect("failed to run pipe");
+
+    assert!(
+        output.status.success(),
+        "unauthenticated pipe should exit 0 (silent drop), got: {:?}\nstderr: {}",
+        output.status,
+        String::from_utf8_lossy(&output.stderr)
+    );
+
+    // Alias file should be unchanged (empty).
+    let aliases = fs::read_to_string(base.join("var/lib/alias_sync/auto_aliases")).unwrap();
+    assert!(
+        aliases.is_empty(),
+        "alias file should be unchanged (empty)\ncontent: {aliases}"
+    );
+
+    // No mail in mock_mail/ (no error or confirmation email sent).
+    let mock_mail_dir = base.join("var/lib/alias_sync/mock_mail");
+    if mock_mail_dir.exists() {
+        let mail_count = fs::read_dir(&mock_mail_dir)
+            .unwrap()
+            .filter_map(|e| e.ok())
+            .filter(|e| {
+                e.path()
+                    .extension()
+                    .map(|ext| ext == "eml")
+                    .unwrap_or(false)
+            })
+            .count();
+        assert_eq!(
+            mail_count, 0,
+            "no e-mails should be sent for unauthenticated drop"
+        );
     }
+}
+
+// ── Maintainer scripts ──────────────────────────────────────────────
+
+/// Run postinst configure (first install) and postrm purge against a
+/// mock filesystem. Verify files are created then cleaned up.
+#[test]
+fn maintainer_scripts_postinst_and_postrm() {
+    let tmp = tempfile::tempdir().expect("tempdir");
+    let base = tmp.path();
+
+    // Create mock symlinks and empty passwd.
+    create_mock_symlinks(base);
+    fs::create_dir_all(base.join("etc")).unwrap();
+    fs::write(base.join("etc/passwd"), "").unwrap();
+    fs::create_dir_all(base.join("etc/postfix")).unwrap();
+    fs::create_dir_all(base.join("var/lib/alias_sync/mock_mail")).unwrap();
+
+    // Symlink alias_sync binary into the mock filesystem so postinst
+    // can find it (it uses resolve_path(base, "/usr/sbin/alias_sync")).
+    let alias_sync_link = base.join("usr/sbin/alias_sync");
+    let _ = fs::remove_file(&alias_sync_link);
+    std::os::unix::fs::symlink(bin_path(), &alias_sync_link).unwrap();
+
+    // Create postinst and postrm symlinks to the maintainer_scripts binary.
+    let postinst_link = base.join("postinst");
+    let postrm_link = base.join("postrm");
+    std::os::unix::fs::symlink(maintainer_scripts_bin(), &postinst_link).unwrap();
+    std::os::unix::fs::symlink(maintainer_scripts_bin(), &postrm_link).unwrap();
+
+    // ── Phase 1: postinst configure ──────────────────────────────
+
+    let output = Command::new(&postinst_link)
+        .arg("configure")
+        .env("DPKG_ROOT", base)
+        .env("LISTEN_PORT", "9001")
+        .env("PEER_ADDRESS", "peer.example.com:9002")
+        .stdin(Stdio::null())
+        .output()
+        .expect("failed to run postinst");
+
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert!(
+        output.status.success(),
+        "postinst configure should exit 0\nstderr: {stderr}"
+    );
+
+    // Config and certs should exist.
+    assert!(
+        base.join("etc/alias_sync/config.toml").exists(),
+        "config.toml should exist after postinst"
+    );
+    assert!(
+        base.join("etc/alias_sync/server.key").exists(),
+        "server.key should exist after postinst"
+    );
+    assert!(
+        base.join("etc/alias_sync/server.crt").exists(),
+        "server.crt should exist after postinst"
+    );
+
+    // Alias file should exist.
+    assert!(
+        base.join("var/lib/alias_sync/auto_aliases").exists(),
+        "auto_aliases should exist after postinst"
+    );
+
+    // Verify config content.
+    let config = fs::read_to_string(base.join("etc/alias_sync/config.toml")).unwrap();
+    assert!(
+        config.contains("listen_port = 9001"),
+        "config should contain listen_port = 9001\ncontent: {config}"
+    );
+
+    // Verify mock log shows expected commands.
+    let log = read_mock_log(base);
+    assert!(
+        log.contains("getent") || log.contains("adduser"),
+        "mock log should show user creation commands\nlog: {log}"
+    );
+    assert!(
+        log.contains("systemctl"),
+        "mock log should show systemctl invocation\nlog: {log}"
+    );
+    assert!(
+        log.contains("chown") || log.contains("chmod"),
+        "mock log should show ownership commands\nlog: {log}"
+    );
+
+    // ── Phase 2: postrm purge ────────────────────────────────────
+
+    let output2 = Command::new(&postrm_link)
+        .arg("purge")
+        .env("DPKG_ROOT", base)
+        .stdin(Stdio::null())
+        .output()
+        .expect("failed to run postrm");
+
+    let stderr2 = String::from_utf8_lossy(&output2.stderr);
+    assert!(
+        output2.status.success(),
+        "postrm purge should exit 0\nstderr: {stderr2}"
+    );
+
+    // Config and certs should be removed.
+    assert!(
+        !base.join("etc/alias_sync/config.toml").exists(),
+        "config.toml should be removed after purge"
+    );
+    assert!(
+        !base.join("etc/alias_sync/server.key").exists(),
+        "server.key should be removed after purge"
+    );
+
+    // Alias file should be removed.
+    assert!(
+        !base.join("var/lib/alias_sync/auto_aliases").exists(),
+        "auto_aliases should be removed after purge"
+    );
+
+    // Mock log should show deluser (user removal).
+    let log2 = read_mock_log(base);
+    assert!(
+        log2.contains("deluser"),
+        "mock log should show deluser after purge\nlog: {log2}"
+    );
 }
