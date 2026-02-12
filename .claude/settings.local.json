@@ -20,7 +20,9 @@
       "Bash(done)",
       "Bash(do cargo test --workspace)",
       "Bash(dpkg:*)",
-      "WebSearch"
+      "WebSearch",
+      "Bash(rustup doc:*)",
+      "Bash(cargo test:*)"
     ]
   }
 }

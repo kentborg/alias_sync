@@ -58,8 +58,17 @@ glob = "0.3"
 tar = "0.4"
 xz2 = "0.1"
 
+# Dates
+chrono = { workspace = true }
+
 # E-mail parsing
 mail-parser = "0.10"
+
+# Signal handling
+signal-hook = "0.3"
+
+# System calls (PID liveness checks)
+libc = "0.2"
 
 # Misc
 tempfile = "3"

@@ -74,6 +74,11 @@ impl Config {
         })
     }
 
+    /// Returns a reference to the base path.
+    pub fn base_path(&self) -> &Path {
+        &self.base_path
+    }
+
     /// Resolve a path constant relative to this config's base_path.
     ///
     /// Delegates to the module-level `resolve_path()` function.

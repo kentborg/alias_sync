@@ -1,6 +1,7 @@
 use anyhow::Result;
 use clap::Parser;
 
+use alias_sync::modules::application;
 use alias_sync::modules::cli::{Cli, Command};
 #[cfg(debug_assertions)]
 use alias_sync::modules::constants::{DEBUG_BASE_PATH_A, DEBUG_BASE_PATH_B};
@@ -75,28 +76,36 @@ fn main() -> Result<()> {
     }
 
     match cli.command {
-        Command::Pipe { .. } => {
-            eprintln!("pipe subcommand not yet implemented");
-            std::process::exit(1);
-        }
-        Command::NewAlias { .. } => {
-            eprintln!("new-alias subcommand not yet implemented");
-            std::process::exit(1);
+        Command::Pipe {
+            sasl_user,
+            sender,
+            recipient,
+        } => match application::handle_pipe(&config, &sasl_user, &sender, &recipient) {
+            Ok(_outcome) => std::process::exit(0),
+            Err(e) => {
+                eprintln!("{}", e.message);
+                std::process::exit(e.exit_code);
+            }
+        },
+        Command::NewAlias {
+            alias,
+            destination,
+            description,
+        } => {
+            let desc = description.join(" ");
+            application::handle_new_alias(&config, &alias, &destination, &desc)?;
         }
         Command::Daemon => {
-            println!("Configuration loaded successfully.");
-            println!("  Listen port: {}", config.listen_port);
-            println!("  Peer address: {}", config.peer_address);
-            println!("  Config dir: {}", config.config_dir().display());
-            println!("  Var/lib dir: {}", config.var_lib_dir().display());
-
-            eprintln!("daemon not yet implemented");
-            std::process::exit(1);
+            application::handle_daemon(&config)?;
         }
         Command::Status => {
-            eprintln!("status subcommand not yet implemented");
-            std::process::exit(1);
+            let ok = application::handle_status(&config)?;
+            if !ok {
+                std::process::exit(1);
+            }
         }
         Command::Setup { .. } => unreachable!("handled above"),
     }
+
+    Ok(())
 }

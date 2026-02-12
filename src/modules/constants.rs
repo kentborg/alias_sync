@@ -33,19 +33,15 @@ pub(crate) const SERVER_PID_PATH: &str = concat!("/var/run/", env!("CARGO_PKG_NA
 pub(crate) const SYNC_LOCK_PATH: &str = concat!("/var/lib/", env!("CARGO_PKG_NAME"), "/sync.lock");
 
 /// TCP connection timeout to peer.
-#[allow(dead_code)]
 pub(crate) const CONNECT_TIMEOUT: Duration = Duration::from_secs(30);
 
 /// Full sync transaction timeout.
-#[allow(dead_code)]
 pub(crate) const REQUEST_TIMEOUT: Duration = Duration::from_secs(60);
 
 /// First retry delay for stale sent files.
-#[allow(dead_code)]
 pub(crate) const INITIAL_RETRY_INTERVAL: Duration = Duration::from_secs(20);
 
 /// Maximum backoff interval.
-#[allow(dead_code)]
 pub(crate) const MAX_RETRY_INTERVAL: Duration = Duration::from_secs(5 * 60);
 
 /// Local part of the alias-creation e-mail address.
@@ -76,11 +72,9 @@ pub(crate) const CERT_POLL_INTERVAL_HEALTHY: Duration = Duration::from_secs(30);
 pub(crate) const CERT_EXPIRY_WARN_DAYS: i64 = 30;
 
 /// Maximum connection attempts for sync initiator (pipe/new-alias).
-#[allow(dead_code)]
 pub(crate) const SYNC_CONNECT_ATTEMPTS: u32 = 3;
 
 /// Delay between sync connection retry attempts.
-#[allow(dead_code)]
 pub(crate) const SYNC_RETRY_DELAY: Duration = Duration::from_secs(2);
 
 /// Debug base path for test instance A (port 8001, peers with B).
