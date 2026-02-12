@@ -46,6 +46,7 @@ installation:
 - `chmod` -- set file permissions.
 - `systemctl` -- daemon-reload, enable, start, stop, restart.
 - `deluser` -- remove service user on purge.
+- `delgroup` -- remove service group on purge.
 
 
 ## The `mock_commands` Binary
@@ -85,6 +86,7 @@ fn main() -> Result<()> {
         Some("postfix") => mock_postfix(&base_path),
         Some("adduser") => mock_adduser(&base_path),
         Some("deluser") => mock_deluser(&base_path),
+        Some("delgroup") => mock_delgroup(&base_path),
         Some("getent") => mock_getent(&base_path),
         Some("chown") => mock_chown(&base_path),
         Some("chmod") => mock_chmod(&base_path),
@@ -113,6 +115,7 @@ binary:
 │   ├── postfix    -> <project>/target/debug/mock_commands
 │   ├── adduser    -> <project>/target/debug/mock_commands
 │   ├── deluser    -> <project>/target/debug/mock_commands
+│   ├── delgroup   -> <project>/target/debug/mock_commands
 │   └── systemctl  -> <project>/target/debug/mock_commands
 ├── usr/bin/
 │   ├── getent     -> <project>/target/debug/mock_commands
@@ -275,8 +278,15 @@ Exit 0 on success, exit 1 if the input file doesn't exist.
 Invoked as: `postmap <path>`
 
 Behavior: Same as `postalias` -- verify the file exists, touch
-a `.db` file. Postmap and postalias have the same basic
-interface for our purposes.
+a `.db` file.
+
+Note: In Postfix, `postalias` and `postmap` are distinct tools.
+`postalias` builds alias databases (used for local delivery
+lookups in `alias_maps`), while `postmap` builds general lookup
+tables (used for `transport_maps` and other mappings). The mock
+treats them identically because the mock only needs to simulate
+the `.db` file creation side effect, not the actual database
+format.
 
 Exit 0 on success, exit 1 if the input file doesn't exist.
 
@@ -354,6 +364,16 @@ Invoked as: `deluser --system <username>`
 
 Behavior: Validate `--system` flag is present. Remove the
 user's entry from `{base_path}/etc/passwd` if present.
+
+Exit 0.
+
+### delgroup
+
+Invoked as: `delgroup --quiet --system <groupname>`
+
+Behavior: Silent on success. Real `delgroup` is silent when the
+`--quiet` flag is used. The mock does not modify the filesystem
+-- the corresponding group entry was never real.
 
 Exit 0.
 

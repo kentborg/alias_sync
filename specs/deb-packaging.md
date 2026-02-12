@@ -165,9 +165,14 @@ In debug environments, files are owned by the developer.
 
 ### Created by administrator
 
-| Path                       | Notes                   |
-|----------------------------|-------------------------|
-| `/etc/alias_sync/peer.crt` | Copied from peer server |
+| Path                       | Permissions                     | Notes                   |
+|----------------------------|---------------------------------|-------------------------|
+| `/etc/alias_sync/peer.crt` | 644 `alias_sync:alias_sync` (*) | Copied from peer server |
+
+(*) After copying peer.crt from the peer server, set ownership
+and permissions to match server.crt. The daemon's cert-watch
+thread reads this file; the production installation flow
+(below) includes the required `chown` and `chmod`.
 
 
 ## systemd Unit File

@@ -323,10 +323,8 @@ mod tests {
     }
 
     // --- Path resolution: production vs debug ---
-    // TODO: Integration test (in tests/integration/) that runs the binary with
-    // base_path="/" in a debug build and verifies it exits with an error.
-    // The #[cfg(debug_assertions)] safety guard in main.rs is not testable as
-    // a unit test because it lives in the binary entry point.
+    // The debug-build safety guard is tested in tests/binary_integration.rs
+    // (debug_build_rejects_default_base_path) since it lives in main.rs.
 
     #[test]
     fn test_resolve_path_production_base() {
