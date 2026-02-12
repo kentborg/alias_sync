@@ -42,15 +42,7 @@ use crate::modules::runtime_config::Config;
 /// chrono is compiled with `default-features = false` (no clock feature),
 /// so we derive the date from SystemTime.
 fn today() -> chrono::NaiveDate {
-    use std::time::{SystemTime, UNIX_EPOCH};
-    let secs = SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .unwrap_or_default()
-        .as_secs();
-    // 86400 seconds per day.
-    #[allow(clippy::integer_division)]
-    let days = (secs / 86400) as i32;
-    chrono::NaiveDate::from_num_days_from_ce_opt(days + 719_163).unwrap_or_default()
+    chrono::Utc::now().date_naive()
 }
 
 // ── Sysexits codes (used by handle_pipe) ────────────────────────────
