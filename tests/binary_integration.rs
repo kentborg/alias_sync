@@ -1873,3 +1873,421 @@ fn dpkg_install_and_purge() {
 
     println!("  PASSED");
 }
+
+// ── Dual-daemon lifecycle helpers ───────────────────────────────────
+
+/// Install a .deb via dpkg --root, creating all required dpkg admin
+/// structure. Returns after successful installation.
+fn install_server_via_dpkg(base: &Path, deb_path: &Path, port: u16, peer_addr: &str) {
+    // Create dpkg admin structure.
+    fs::create_dir_all(base.join("var/lib/dpkg/info")).unwrap();
+    fs::create_dir_all(base.join("var/lib/dpkg/updates")).unwrap();
+    fs::create_dir_all(base.join("var/lib/dpkg/triggers")).unwrap();
+    fs::write(base.join("var/lib/dpkg/status"), "").unwrap();
+    fs::write(base.join("var/lib/dpkg/available"), "").unwrap();
+
+    // Create mock command symlinks.
+    create_mock_symlinks(base);
+
+    // Create etc/passwd (needed by mock getent).
+    fs::create_dir_all(base.join("etc")).unwrap();
+    fs::write(base.join("etc/passwd"), "").unwrap();
+
+    // Create etc/postfix/ (needed by postinst).
+    fs::create_dir_all(base.join("etc/postfix")).unwrap();
+
+    // Create var/lib/alias_sync/mock_mail/ (needed by mock sendmail).
+    fs::create_dir_all(base.join("var/lib/alias_sync/mock_mail")).unwrap();
+
+    // Build PATH with mock commands prepended.
+    let original_path = std::env::var("PATH").unwrap_or_default();
+    let mock_sbin = base.join("usr/sbin");
+    let mock_bin = base.join("usr/bin");
+    let new_path = format!(
+        "{}:{}:{}",
+        mock_sbin.display(),
+        mock_bin.display(),
+        original_path
+    );
+
+    // Install via dpkg --root.
+    let install_output = Command::new("fakeroot")
+        .args([
+            "dpkg",
+            &format!("--root={}", base.display()),
+            "--install",
+            "--force-depends",
+            "--force-script-chrootless",
+            deb_path.to_str().unwrap(),
+        ])
+        .env("LISTEN_PORT", port.to_string())
+        .env("PEER_ADDRESS", peer_addr)
+        .env("PATH", &new_path)
+        .env("ALIAS_SYNC_BASE_PATH", base)
+        .stdin(Stdio::null())
+        .output()
+        .expect("failed to run dpkg install");
+
+    if !install_output.status.success() {
+        let stdout = String::from_utf8_lossy(&install_output.stdout);
+        let stderr = String::from_utf8_lossy(&install_output.stderr);
+        panic!("dpkg install failed:\nstdout: {stdout}\nstderr: {stderr}");
+    }
+}
+
+/// Run new-alias command via the debug binary with --base-path.
+fn run_new_alias(
+    base: &Path,
+    alias: &str,
+    destination: &str,
+    description: &str,
+) -> std::process::Output {
+    Command::new(bin_path())
+        .args([
+            "--base-path",
+            base.to_str().unwrap(),
+            "new-alias",
+            alias,
+            destination,
+            description,
+        ])
+        .output()
+        .expect("failed to run new-alias")
+}
+
+// ── Dual-daemon lifecycle test ──────────────────────────────────────
+
+/// Full dual-daemon lifecycle test: install two .deb packages via dpkg,
+/// start both daemons in degraded mode, exchange certificates, verify
+/// connectivity, create aliases at realistic and rapid-fire rates,
+/// verify error handling, and confirm final consistency.
+#[test]
+#[ignore]
+fn dual_daemon_deb_lifecycle() {
+    println!("\n=== dual_daemon_deb_lifecycle ===");
+    println!("  This test installs two .deb packages, starts both daemons,");
+    println!("  exchanges certificates, and runs real sync transactions.\n");
+
+    // ── Phase 1: Install two servers via dpkg ────────────────────────
+    println!("Phase 1: Installing .deb packages via dpkg...");
+
+    // Check prerequisites: .deb exists.
+    let deb_dir = Path::new("target/debian");
+    let deb_path = match alias_sync::modules::deb_inject::find_deb(deb_dir) {
+        Ok(path) => path,
+        Err(_) => {
+            panic!(
+                "No .deb found in target/debian/.\n\
+                 Run 'just ci' or 'just build-deb' first."
+            );
+        }
+    };
+    println!("  Found .deb: {}", deb_path.display());
+
+    // Check fakeroot available.
+    let fakeroot_check = Command::new("fakeroot")
+        .arg("--version")
+        .output()
+        .expect("failed to check fakeroot");
+    if !fakeroot_check.status.success() {
+        panic!("fakeroot not installed. Install with: sudo apt install fakeroot");
+    }
+
+    // Allocate two ports.
+    let port_a = find_free_port();
+    let port_b = find_free_port();
+
+    // Create two tempdirs.
+    let tmp_a = tempfile::tempdir().expect("tempdir for server A");
+    let tmp_b = tempfile::tempdir().expect("tempdir for server B");
+    let base_a = tmp_a.path();
+    let base_b = tmp_b.path();
+
+    // Install server A (peers with B's port).
+    install_server_via_dpkg(base_a, &deb_path, port_a, &format!("127.0.0.1:{}", port_b));
+    println!("  Server A installed (port {})", port_a);
+
+    // Verify server A installation.
+    assert!(
+        base_a.join("etc/alias_sync/config.toml").exists(),
+        "Server A: config.toml should exist"
+    );
+    assert!(
+        base_a.join("etc/alias_sync/server.key").exists(),
+        "Server A: server.key should exist"
+    );
+    assert!(
+        base_a.join("etc/alias_sync/server.crt").exists(),
+        "Server A: server.crt should exist"
+    );
+    assert!(
+        base_a.join("var/lib/alias_sync/auto_aliases").exists(),
+        "Server A: auto_aliases should exist"
+    );
+
+    // Install server B (peers with A's port).
+    install_server_via_dpkg(base_b, &deb_path, port_b, &format!("127.0.0.1:{}", port_a));
+    println!("  Server B installed (port {})", port_b);
+
+    // Verify server B installation.
+    assert!(
+        base_b.join("etc/alias_sync/config.toml").exists(),
+        "Server B: config.toml should exist"
+    );
+    assert!(
+        base_b.join("etc/alias_sync/server.key").exists(),
+        "Server B: server.key should exist"
+    );
+    assert!(
+        base_b.join("etc/alias_sync/server.crt").exists(),
+        "Server B: server.crt should exist"
+    );
+    assert!(
+        base_b.join("var/lib/alias_sync/auto_aliases").exists(),
+        "Server B: auto_aliases should exist"
+    );
+
+    // ── Phase 2: Start both daemons (degraded mode) ──────────────────
+    println!("\nPhase 2: Starting daemons in degraded mode (no peer.crt yet)...");
+
+    let _guard_a = DaemonGuard::new(start_daemon(base_a, port_a));
+    println!("  Daemon A running (port {})", port_a);
+
+    let _guard_b = DaemonGuard::new(start_daemon(base_b, port_b));
+    println!("  Daemon B running (port {})", port_b);
+
+    println!("  Both daemons in degraded mode — cert-watch polling every 5s");
+
+    // ── Phase 3: Exchange certificates ────────────────────────────────
+    println!("\nPhase 3: Exchanging certificates (simulating out-of-band transfer)...");
+
+    fs::copy(
+        base_a.join("etc/alias_sync/server.crt"),
+        base_b.join("etc/alias_sync/peer.crt"),
+    )
+    .unwrap();
+    println!("  Copied A's server.crt → B's peer.crt");
+
+    fs::copy(
+        base_b.join("etc/alias_sync/server.crt"),
+        base_a.join("etc/alias_sync/peer.crt"),
+    )
+    .unwrap();
+    println!("  Copied B's server.crt → A's peer.crt");
+
+    // Wait for cert-watch to detect.
+    print!("  Waiting for cert-watch to detect new certificates");
+    for _ in 0..6 {
+        std::thread::sleep(Duration::from_secs(1));
+        print!(".");
+        std::io::stdout().flush().unwrap();
+    }
+    println!(" done");
+
+    // ── Phase 4: Verify connectivity ──────────────────────────────────
+    println!("\nPhase 4: Verifying peer connectivity...");
+
+    let status_a = Command::new(bin_path())
+        .args(["--base-path", base_a.to_str().unwrap(), "status"])
+        .output()
+        .expect("failed to run status on A");
+
+    let stdout_a = String::from_utf8_lossy(&status_a.stdout);
+    assert!(
+        status_a.status.success()
+            && stdout_a.contains("Peer: ok")
+            && stdout_a.contains("Consistency: ok"),
+        "Server A status should show Peer: ok and Consistency: ok\nstdout: {stdout_a}"
+    );
+    println!("  Server A: Peer ok, Consistency ok");
+
+    let status_b = Command::new(bin_path())
+        .args(["--base-path", base_b.to_str().unwrap(), "status"])
+        .output()
+        .expect("failed to run status on B");
+
+    let stdout_b = String::from_utf8_lossy(&status_b.stdout);
+    assert!(
+        status_b.status.success()
+            && stdout_b.contains("Peer: ok")
+            && stdout_b.contains("Consistency: ok"),
+        "Server B status should show Peer: ok and Consistency: ok\nstdout: {stdout_b}"
+    );
+    println!("  Server B: Peer ok, Consistency ok");
+
+    // ── Phase 5: Realistic-rate transactions (B→A) ────────────────────
+    println!("\nPhase 5: Creating aliases at realistic rate (B→A)...");
+
+    let output1 = run_new_alias(
+        base_b,
+        "testalias1",
+        "user1@example.com",
+        "First test alias",
+    );
+    assert!(
+        output1.status.success(),
+        "testalias1 creation should succeed: {:?}\nstderr: {}",
+        output1.status,
+        String::from_utf8_lossy(&output1.stderr)
+    );
+    println!("  Created testalias1 → user1@example.com");
+
+    std::thread::sleep(Duration::from_secs(1));
+
+    let output2 = run_new_alias(
+        base_b,
+        "testalias2",
+        "user2@example.com",
+        "Second test alias",
+    );
+    assert!(
+        output2.status.success(),
+        "testalias2 creation should succeed: {:?}\nstderr: {}",
+        output2.status,
+        String::from_utf8_lossy(&output2.stderr)
+    );
+    println!("  Created testalias2 → user2@example.com");
+
+    // Verify both aliases appear on both servers.
+    let aliases_b = fs::read_to_string(base_b.join("var/lib/alias_sync/auto_aliases")).unwrap();
+    assert!(
+        aliases_b.contains("testalias1") && aliases_b.contains("testalias2"),
+        "Server B should have both test aliases\ncontent: {aliases_b}"
+    );
+
+    let aliases_a = fs::read_to_string(base_a.join("var/lib/alias_sync/auto_aliases")).unwrap();
+    assert!(
+        aliases_a.contains("testalias1") && aliases_a.contains("testalias2"),
+        "Server A should have both test aliases\ncontent: {aliases_a}"
+    );
+
+    // Verify .db files exist.
+    assert!(
+        base_a.join("var/lib/alias_sync/auto_aliases.db").exists(),
+        "Server A: .db file should exist"
+    );
+    assert!(
+        base_b.join("var/lib/alias_sync/auto_aliases.db").exists(),
+        "Server B: .db file should exist"
+    );
+
+    println!("  Server A auto_aliases:\n{}", aliases_a);
+    println!("  Server B auto_aliases:\n{}", aliases_b);
+
+    // ── Phase 6: Rapid-fire transactions (A→B) ────────────────────────
+    println!("\nPhase 6: Rapid-fire alias creation (A→B, 100ms between)...");
+
+    for i in 1..=5 {
+        let output = run_new_alias(
+            base_a,
+            &format!("rapid{}", i),
+            &format!("rapid{}@example.com", i),
+            &format!("Rapid test {}", i),
+        );
+        assert!(
+            output.status.success(),
+            "rapid{} creation should succeed: {:?}\nstderr: {}",
+            i,
+            output.status,
+            String::from_utf8_lossy(&output.stderr)
+        );
+        println!("  Created rapid{}", i);
+        std::thread::sleep(Duration::from_millis(100));
+    }
+
+    // Verify all 5 rapid aliases appear on both servers.
+    let aliases_a_rapid =
+        fs::read_to_string(base_a.join("var/lib/alias_sync/auto_aliases")).unwrap();
+    let aliases_b_rapid =
+        fs::read_to_string(base_b.join("var/lib/alias_sync/auto_aliases")).unwrap();
+
+    for i in 1..=5 {
+        assert!(
+            aliases_a_rapid.contains(&format!("rapid{}", i)),
+            "Server A should have rapid{}\ncontent: {aliases_a_rapid}",
+            i
+        );
+        assert!(
+            aliases_b_rapid.contains(&format!("rapid{}", i)),
+            "Server B should have rapid{}\ncontent: {aliases_b_rapid}",
+            i
+        );
+    }
+
+    // Count total aliases (lines containing ':').
+    let count_a = aliases_a_rapid.lines().filter(|l| l.contains(':')).count();
+    let count_b = aliases_b_rapid.lines().filter(|l| l.contains(':')).count();
+
+    println!(
+        "  All 5 rapid aliases synced. Total: {} on A, {} on B",
+        count_a, count_b
+    );
+
+    // ── Phase 7: Error cases ──────────────────────────────────────────
+    println!("\nPhase 7: Error cases...");
+
+    let duplicate = run_new_alias(base_b, "testalias1", "other@example.com", "Duplicate test");
+    assert!(
+        !duplicate.status.success(),
+        "Duplicate alias creation should fail"
+    );
+
+    let stderr_dup = String::from_utf8_lossy(&duplicate.stderr);
+    assert!(
+        stderr_dup.contains("already exists"),
+        "Error should mention 'already exists'\nstderr: {stderr_dup}"
+    );
+    println!("  Duplicate alias correctly rejected: 'already exists'");
+
+    // ── Phase 8: Final consistency check ──────────────────────────────
+    println!("\nPhase 8: Final consistency check...");
+
+    let final_status_a = Command::new(bin_path())
+        .args(["--base-path", base_a.to_str().unwrap(), "status"])
+        .output()
+        .expect("failed to run status on A");
+
+    let final_stdout_a = String::from_utf8_lossy(&final_status_a.stdout);
+    assert!(
+        final_status_a.status.success()
+            && final_stdout_a.contains("Peer: ok")
+            && final_stdout_a.contains("Consistency: ok"),
+        "Server A final status should show Peer: ok and Consistency: ok\nstdout: {final_stdout_a}"
+    );
+
+    let final_status_b = Command::new(bin_path())
+        .args(["--base-path", base_b.to_str().unwrap(), "status"])
+        .output()
+        .expect("failed to run status on B");
+
+    let final_stdout_b = String::from_utf8_lossy(&final_status_b.stdout);
+    assert!(
+        final_status_b.status.success()
+            && final_stdout_b.contains("Peer: ok")
+            && final_stdout_b.contains("Consistency: ok"),
+        "Server B final status should show Peer: ok and Consistency: ok\nstdout: {final_stdout_b}"
+    );
+
+    // Read final alias files and verify they're identical.
+    let final_aliases_a =
+        fs::read_to_string(base_a.join("var/lib/alias_sync/auto_aliases")).unwrap();
+    let final_aliases_b =
+        fs::read_to_string(base_b.join("var/lib/alias_sync/auto_aliases")).unwrap();
+
+    assert_eq!(
+        final_aliases_a, final_aliases_b,
+        "Final alias files should be identical"
+    );
+
+    let final_count = final_aliases_a.lines().filter(|l| l.contains(':')).count();
+    println!("  Final alias file content:\n{}", final_aliases_a);
+    println!("  Both servers consistent, {} aliases each", final_count);
+
+    // ── Phase 9: Shutdown daemons ─────────────────────────────────────
+    println!("\nPhase 9: Shutting down daemons...");
+    drop(_guard_b);
+    drop(_guard_a);
+    println!("  Both daemons stopped cleanly");
+
+    println!("\n  PASSED — Full dual-daemon .deb lifecycle test complete!");
+}

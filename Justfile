@@ -148,6 +148,10 @@ test-deb: build-release
 test-dpkg: build-deb
     cargo test --test binary_integration dpkg_install_and_purge -- --nocapture
 
+# Run dual-daemon .deb lifecycle test
+test-dual: build-deb
+    cargo test --test binary_integration dual_daemon_deb_lifecycle -- --nocapture --ignored
+
 # Run benchmarks
 bench:
     cargo bench
@@ -245,7 +249,7 @@ new-example NAME:
 # === CI/CD SIMULATION ===
 
 # Run all CI checks locally
-ci: fmt-check lint test test-deb test-dpkg doc-check
+ci: fmt-check lint test test-deb test-dpkg test-dual doc-check
     @echo "All CI checks passed!"
 
 # Pre-commit hook simulation
