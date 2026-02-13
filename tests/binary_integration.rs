@@ -10,7 +10,7 @@
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::indexing_slicing)]
 
 use std::fs;
-use std::io::Write;
+use std::io::{Cursor, Read, Write};
 use std::net::{SocketAddr, TcpListener, TcpStream};
 use std::path::Path;
 use std::process::{Child, Command, Stdio};
@@ -31,6 +31,11 @@ fn mock_commands_bin() -> &'static str {
 /// Path to the debug maintainer_scripts binary.
 fn maintainer_scripts_bin() -> &'static str {
     env!("CARGO_BIN_EXE_maintainer_scripts")
+}
+
+/// Path to the debug inject_deb_scripts binary.
+fn inject_deb_scripts_bin() -> &'static str {
+    env!("CARGO_BIN_EXE_inject_deb_scripts")
 }
 
 // ── Port allocation ─────────────────────────────────────────────────
@@ -1335,5 +1340,276 @@ fn maintainer_scripts_postinst_prerm_and_postrm() {
         "mock log should show deluser after purge\nlog: {log_postrm}"
     );
     println!("  Mock log confirms deluser ran (user cleaned up)");
+    println!("  PASSED");
+}
+
+// ── Inject deb scripts ──────────────────────────────────────────────
+
+/// Build a synthetic .deb, invoke inject_deb_scripts binary, verify it injects scripts.
+#[test]
+fn inject_deb_scripts_binary_invocation() {
+    println!("\n=== inject_deb_scripts_binary_invocation ===");
+    let tmp = tempfile::tempdir().expect("tempdir");
+    let base = tmp.path();
+    println!("  Tempdir: {}", base.display());
+
+    println!(
+        "  Building synthetic .deb file (ar archive with debian-binary + control.tar.xz + data.tar.xz)..."
+    );
+    // Build synthetic .deb file.
+    let deb_path = base.join("alias-sync_0.1.0_amd64.deb");
+
+    // Create control.tar.xz.
+    let mut control_tar_data = Vec::new();
+    {
+        let mut tar = tar::Builder::new(&mut control_tar_data);
+        let control_content = b"Package: alias-sync\nVersion: 0.1.0\nArchitecture: amd64\n";
+        let mut header = tar::Header::new_gnu();
+        header.set_path("./control").unwrap();
+        header.set_size(control_content.len() as u64);
+        header.set_mode(0o644);
+        header.set_cksum();
+        tar.append(&header, &control_content[..]).unwrap();
+        tar.finish().unwrap();
+    }
+    let mut control_tar_xz = Vec::new();
+    {
+        let mut encoder = xz2::write::XzEncoder::new(&mut control_tar_xz, 6);
+        encoder.write_all(&control_tar_data).unwrap();
+        encoder.finish().unwrap();
+    }
+
+    // Create data.tar.xz (empty).
+    let mut data_tar_data = Vec::new();
+    {
+        let mut tar = tar::Builder::new(&mut data_tar_data);
+        tar.finish().unwrap();
+    }
+    let mut data_tar_xz = Vec::new();
+    {
+        let mut encoder = xz2::write::XzEncoder::new(&mut data_tar_xz, 6);
+        encoder.write_all(&data_tar_data).unwrap();
+        encoder.finish().unwrap();
+    }
+
+    // Build ar archive.
+    {
+        let deb_file = fs::File::create(&deb_path).unwrap();
+        let mut ar = ar::Builder::new(deb_file);
+
+        let debian_binary = b"2.0\n";
+        let mut header = ar::Header::new(b"debian-binary".to_vec(), debian_binary.len() as u64);
+        header.set_mode(0o644);
+        ar.append(&header, &debian_binary[..]).unwrap();
+
+        let mut header = ar::Header::new(b"control.tar.xz".to_vec(), control_tar_xz.len() as u64);
+        header.set_mode(0o644);
+        ar.append(&header, &control_tar_xz[..]).unwrap();
+
+        let mut header = ar::Header::new(b"data.tar.xz".to_vec(), data_tar_xz.len() as u64);
+        header.set_mode(0o644);
+        ar.append(&header, &data_tar_xz[..]).unwrap();
+    }
+
+    println!("  Created synthetic .deb: {}", deb_path.display());
+
+    // Create fake maintainer_scripts binary.
+    let scripts_path = base.join("maintainer_scripts");
+    fs::write(&scripts_path, b"fake-maintainer-scripts-binary").unwrap();
+    println!("  Created fake maintainer_scripts binary");
+
+    println!("  Running inject_deb_scripts...");
+    // Run inject_deb_scripts.
+    let output = Command::new(inject_deb_scripts_bin())
+        .arg(base)
+        .arg(&scripts_path)
+        .output()
+        .expect("failed to run inject_deb_scripts");
+
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert!(
+        output.status.success(),
+        "inject_deb_scripts should exit 0\nstderr: {stderr}"
+    );
+
+    println!("  inject_deb_scripts exited successfully");
+    println!("  Parsing modified .deb file...");
+    // Read back the modified .deb.
+    let deb_data = fs::read(&deb_path).expect("failed to read modified .deb");
+    let mut cursor = Cursor::new(&deb_data);
+    let mut archive = ar::Archive::new(&mut cursor);
+
+    let mut found_control = false;
+
+    while let Some(entry_result) = archive.next_entry() {
+        let mut entry = entry_result.expect("failed to read ar entry");
+        let name = String::from_utf8_lossy(entry.header().identifier()).to_string();
+        if name.starts_with("control.tar") {
+            found_control = true;
+            println!("  Found control.tar.xz, decompressing...");
+            // Read and decompress control archive.
+            let mut data = Vec::new();
+            entry.read_to_end(&mut data).unwrap();
+            let mut decompressed = Vec::new();
+            let mut decoder = xz2::read::XzDecoder::new(&data[..]);
+            decoder.read_to_end(&mut decompressed).unwrap();
+
+            // Check tar entries.
+            let mut tar = tar::Archive::new(Cursor::new(&decompressed));
+            let mut found_scripts = [false, false, false]; // postinst, prerm, postrm
+            let script_names = ["./postinst", "./prerm", "./postrm"];
+            for tar_entry in tar.entries().unwrap() {
+                let mut tar_entry = tar_entry.unwrap();
+                let mode = tar_entry.header().mode().unwrap() & 0o777;
+                let path = tar_entry.path().unwrap().to_string_lossy().to_string();
+                let normalized = if path.starts_with("./") {
+                    path
+                } else {
+                    format!("./{path}")
+                };
+                for (i, name) in script_names.iter().enumerate() {
+                    if normalized == *name {
+                        found_scripts[i] = true;
+                        println!("    Found maintainer script: {name}");
+                        assert_eq!(mode, 0o755, "maintainer script {name} should be mode 755");
+                        // Verify it contains the fake binary content.
+                        let mut content = Vec::new();
+                        tar_entry.read_to_end(&mut content).unwrap();
+                        assert_eq!(
+                            content, b"fake-maintainer-scripts-binary",
+                            "maintainer script {name} should contain fake binary"
+                        );
+                    }
+                }
+            }
+            for (i, name) in script_names.iter().enumerate() {
+                assert!(found_scripts[i], "missing maintainer script: {name}");
+            }
+            println!("  All 3 maintainer scripts present with mode 755 and correct content");
+        }
+    }
+
+    assert!(found_control, "missing control.tar.xz member");
+    println!("  PASSED");
+}
+
+/// Full pipeline: cargo deb --no-build → inject_deb_scripts → verify .deb contents.
+/// Requires release binaries to be pre-built: `just build-release`
+#[test]
+#[ignore]
+fn full_deb_build_pipeline() {
+    println!("\n=== full_deb_build_pipeline ===");
+    println!("  This test requires release binaries. Run: just build-release");
+
+    // 1. Check that target/release/alias_sync exists, skip with meaningful message if not.
+    let release_bin = Path::new("target/release/alias_sync");
+    if !release_bin.exists() {
+        panic!("Release binary not found. Run 'just build-release' first.");
+    }
+
+    // 2. Check cargo-deb is installed.
+    let cargo_deb_check = Command::new("cargo").args(["deb", "--version"]).output();
+    if cargo_deb_check.is_err() || !cargo_deb_check.unwrap().status.success() {
+        panic!("cargo-deb not installed. Run 'cargo install cargo-deb' first.");
+    }
+
+    // 3. Run cargo deb --no-build.
+    println!("  Running 'cargo deb --no-build'...");
+    let deb_output = Command::new("cargo")
+        .args(["deb", "--no-build"])
+        .output()
+        .expect("failed to run cargo deb");
+    assert!(
+        deb_output.status.success(),
+        "cargo deb --no-build failed:\n{}",
+        String::from_utf8_lossy(&deb_output.stderr)
+    );
+    // cargo deb prints the path to the .deb on stdout.
+    let deb_path_str = String::from_utf8_lossy(&deb_output.stdout)
+        .trim()
+        .to_string();
+    let deb_path = Path::new(&deb_path_str);
+    println!("  Built .deb: {}", deb_path.display());
+
+    // 4. Run inject_deb_scripts.
+    let deb_dir = deb_path.parent().expect("deb should have parent dir");
+    let maintainer_bin = Path::new("target/release/maintainer_scripts");
+    assert!(
+        maintainer_bin.exists(),
+        "maintainer_scripts binary not found in target/release/"
+    );
+    println!("  Running inject_deb_scripts...");
+    let inject_output = Command::new(inject_deb_scripts_bin())
+        .arg(deb_dir)
+        .arg(maintainer_bin)
+        .output()
+        .expect("failed to run inject_deb_scripts");
+    assert!(
+        inject_output.status.success(),
+        "inject_deb_scripts failed:\n{}",
+        String::from_utf8_lossy(&inject_output.stderr)
+    );
+
+    // 5. Verify the .deb contents.
+    println!("  Verifying .deb contents...");
+    let deb_data = fs::read(deb_path).expect("failed to read modified .deb");
+    let mut cursor = Cursor::new(&deb_data);
+    let mut archive = ar::Archive::new(&mut cursor);
+
+    let mut found_debian_binary = false;
+    let mut found_control = false;
+    let mut found_data = false;
+
+    while let Some(entry_result) = archive.next_entry() {
+        let mut entry = entry_result.expect("failed to read ar entry");
+        let name = String::from_utf8_lossy(entry.header().identifier()).to_string();
+        match name.as_str() {
+            "debian-binary" => found_debian_binary = true,
+            n if n.starts_with("control.tar") => {
+                found_control = true;
+                // Read and decompress control archive.
+                let mut data = Vec::new();
+                entry.read_to_end(&mut data).unwrap();
+                let mut decompressed = Vec::new();
+                let mut decoder = xz2::read::XzDecoder::new(&data[..]);
+                decoder.read_to_end(&mut decompressed).unwrap();
+
+                // Check tar entries.
+                let mut tar = tar::Archive::new(Cursor::new(&decompressed));
+                let mut found_scripts = [false, false, false]; // postinst, prerm, postrm
+                let script_names = ["./postinst", "./prerm", "./postrm"];
+                for tar_entry in tar.entries().unwrap() {
+                    let tar_entry = tar_entry.unwrap();
+                    let mode = tar_entry.header().mode().unwrap() & 0o777;
+                    let path = tar_entry.path().unwrap().to_string_lossy().to_string();
+                    let normalized = if path.starts_with("./") {
+                        path
+                    } else {
+                        format!("./{path}")
+                    };
+                    for (i, name) in script_names.iter().enumerate() {
+                        if normalized == *name {
+                            found_scripts[i] = true;
+                            assert_eq!(mode, 0o755, "maintainer script {name} should be mode 755");
+                        }
+                    }
+                }
+                for (i, name) in script_names.iter().enumerate() {
+                    assert!(found_scripts[i], "missing maintainer script: {name}");
+                }
+                println!("  Control archive: all 3 maintainer scripts present with mode 755");
+            }
+            n if n.starts_with("data.tar") => {
+                found_data = true;
+            }
+            _ => {}
+        }
+    }
+
+    assert!(found_debian_binary, "missing debian-binary member");
+    assert!(found_control, "missing control.tar.xz member");
+    assert!(found_data, "missing data.tar.xz member");
+
+    println!("  .deb structure verified: debian-binary + control.tar.xz + data.tar.xz");
     println!("  PASSED");
 }
