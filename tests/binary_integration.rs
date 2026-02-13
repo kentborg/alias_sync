@@ -1494,23 +1494,30 @@ fn inject_deb_scripts_binary_invocation() {
 }
 
 /// Full pipeline: cargo deb --no-build → inject_deb_scripts → verify .deb contents.
-/// Requires release binaries to be pre-built: `just build-release`
+/// Run via `just test-deb` (which builds release first) or as part of `just ci`.
 #[test]
-#[ignore]
 fn full_deb_build_pipeline() {
     println!("\n=== full_deb_build_pipeline ===");
-    println!("  This test requires release binaries. Run: just build-release");
 
-    // 1. Check that target/release/alias_sync exists, skip with meaningful message if not.
+    // 1. Check that target/release/alias_sync exists.
+    // `just ci` and `just test-deb` run build-release first, so this
+    // should always be present. If someone runs `cargo test` directly
+    // without building release, give a clear message.
     let release_bin = Path::new("target/release/alias_sync");
     if !release_bin.exists() {
-        panic!("Release binary not found. Run 'just build-release' first.");
+        panic!(
+            "Release binary not found at target/release/alias_sync.\n\
+             Run 'just ci' or 'just build-release' first."
+        );
     }
 
     // 2. Check cargo-deb is installed.
     let cargo_deb_check = Command::new("cargo").args(["deb", "--version"]).output();
     if cargo_deb_check.is_err() || !cargo_deb_check.unwrap().status.success() {
-        panic!("cargo-deb not installed. Run 'cargo install cargo-deb' first.");
+        panic!(
+            "cargo-deb not installed.\n\
+             Run 'cargo install cargo-deb' first."
+        );
     }
 
     // 3. Run cargo deb --no-build.

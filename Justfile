@@ -140,6 +140,10 @@ test-prop:
 test-integration:
     cargo test --test '*'
 
+# Build release and run .deb packaging pipeline test
+test-deb: build-release
+    cargo test --test binary_integration full_deb_build_pipeline -- --nocapture
+
 # Run benchmarks
 bench:
     cargo bench
@@ -237,7 +241,7 @@ new-example NAME:
 # === CI/CD SIMULATION ===
 
 # Run all CI checks locally
-ci: fmt-check lint test doc-check
+ci: fmt-check lint test test-deb doc-check
     @echo "All CI checks passed!"
 
 # Pre-commit hook simulation
