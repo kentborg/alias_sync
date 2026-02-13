@@ -252,7 +252,7 @@ new-example NAME:
 # === CI/CD SIMULATION ===
 
 # Run all CI checks locally
-ci: fmt-check lint lint-release test test-deb test-dpkg test-dual doc-check
+ci: fmt-check lint lint-release build-release test test-deb test-dpkg test-dual doc-check
     @echo "All CI checks passed!"
 
 # Pre-commit hook simulation
