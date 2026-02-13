@@ -425,8 +425,25 @@ in `mock_commands.log` for inspection. See mock-commands.md.
    The daemon is running and will detect peer.crt
    automatically. No restart needed.
 
-2. Add users to the <PKG_NAME> group for CLI access:
+2. Ensure both servers' ports are reachable
+
+   THIS server listens on port {listen_port}.
+   The peer ({peer_host}) must be able to connect here.
+   -> open port {listen_port} inbound on this server.
+
+   The PEER server listens on port {peer_port}.
+   This server must be able to connect to {peer_address}.
+   -> open port {peer_port} inbound on the peer server.
+
+   Check on-host firewalls (ufw, nftables, etc.) and any
+   NAT/router between the two servers.
+
+3. Add users to the <PKG_NAME> group for CLI access:
    sudo adduser USERNAME <PKG_NAME>
+
+4. Verify with: <PKG_NAME> status
+   Run on both servers after completing all steps.
+   If the peer is unreachable, check the firewall first.
 ```
 
 
