@@ -12,8 +12,8 @@ use std::process::Command;
 use anyhow::{Context, Result, bail};
 
 use super::constants::{
-    ALIAS_FILE_PATH, CONFIG_DIR, MAKEALIAS_ADDRESS, PEER_CERT, PKG_NAME, SERVER_CERT, SERVER_KEY,
-    VAR_LIB_DIR,
+    ALIAS_FILE_PATH, CONFIG_DIR, DEFAULT_LISTEN_PORT, DEFAULT_PEER_ADDRESS, MAKEALIAS_ADDRESS,
+    PEER_CERT, PKG_NAME, SERVER_CERT, SERVER_KEY, VAR_LIB_DIR,
 };
 use super::runtime_config::resolve_path;
 
@@ -202,13 +202,13 @@ fn get_setup_config_values(
 
     let port = match listen_port {
         Some(p) => p,
-        None if is_interactive => prompt_value("Listen port", "8001")?,
+        None if is_interactive => prompt_value("Listen port", DEFAULT_LISTEN_PORT)?,
         None => bail!("--listen-port is required in non-interactive mode"),
     };
 
     let addr = match peer_address {
         Some(a) => a,
-        None if is_interactive => prompt_string("Peer address (host:port)", "localhost:8001")?,
+        None if is_interactive => prompt_string("Peer address (host:port)", DEFAULT_PEER_ADDRESS)?,
         None => bail!("--peer-address is required in non-interactive mode"),
     };
 
@@ -216,14 +216,14 @@ fn get_setup_config_values(
 }
 
 /// Prompt for a u16 value with a default.
-fn prompt_value(label: &str, default: &str) -> Result<u16> {
+fn prompt_value(label: &str, default: u16) -> Result<u16> {
     eprint!("{label} [{default}]: ");
     io::stderr().flush()?;
     let mut input = String::new();
     io::stdin().read_line(&mut input)?;
     let input = input.trim();
     if input.is_empty() {
-        default.parse().context("parsing default value")
+        Ok(default)
     } else {
         input
             .parse()
@@ -278,9 +278,10 @@ pub fn postinst_configure_first_install(base_path: &Path) -> Result<()> {
         .to_str()
         .context("binary path is not valid UTF-8")?;
 
-    let listen_port_env = std::env::var("LISTEN_PORT").unwrap_or_else(|_| "8001".to_string());
+    let listen_port_env =
+        std::env::var("LISTEN_PORT").unwrap_or_else(|_| DEFAULT_LISTEN_PORT.to_string());
     let peer_address_env =
-        std::env::var("PEER_ADDRESS").unwrap_or_else(|_| "localhost:8001".to_string());
+        std::env::var("PEER_ADDRESS").unwrap_or_else(|_| DEFAULT_PEER_ADDRESS.to_string());
 
     run_cmd(
         alias_sync_bin_str,

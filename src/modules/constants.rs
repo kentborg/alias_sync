@@ -53,6 +53,12 @@ pub(crate) const ADMIN_ADDRESS: &str = "postmaster";
 /// Environment variable name for the base path override.
 pub const BASE_PATH_ENV: &str = "ALIAS_SYNC_BASE_PATH";
 
+/// Default TCP port for the sync listener.
+pub(crate) const DEFAULT_LISTEN_PORT: u16 = 8001;
+
+/// Default peer address used in interactive prompts and postinst fallback.
+pub(crate) const DEFAULT_PEER_ADDRESS: &str = "localhost:8001";
+
 /// Server private key filename (under CONFIG_DIR).
 pub const SERVER_KEY: &str = "server.key";
 
