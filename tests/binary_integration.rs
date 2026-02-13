@@ -1071,7 +1071,7 @@ fn pipe_unauthenticated_silent_drop() {
     println!("  PASSED");
 }
 
-/// Pipe with SASL user that doesn't match recipient — should silently drop.
+/// Pipe with SASL user that doesn't match recipient — should exit EX_NOPERM (77).
 #[test]
 #[ignore]
 fn pipe_sasl_user_mismatch_rejected() {
@@ -1342,6 +1342,164 @@ fn maintainer_scripts_postinst_prerm_and_postrm() {
         "mock log should show deluser after purge\nlog: {log_postrm}"
     );
     println!("  Mock log confirms deluser ran (user cleaned up)");
+    println!("  PASSED");
+}
+
+/// Test the postinst upgrade path: verify it preserves config, certs, and aliases
+/// while running systemctl daemon-reload and restart.
+#[test]
+fn maintainer_scripts_upgrade_preserves_state() {
+    println!("\n=== maintainer_scripts_upgrade_preserves_state ===");
+    let tmp = tempfile::tempdir().expect("tempdir");
+    let base = tmp.path();
+    println!("  Tempdir: {}", base.display());
+
+    println!("  Setting up mock filesystem (symlinks, passwd, postinst link)...");
+    // Create mock symlinks and empty passwd.
+    create_mock_symlinks(base);
+    fs::create_dir_all(base.join("etc")).unwrap();
+    fs::write(base.join("etc/passwd"), "").unwrap();
+    fs::create_dir_all(base.join("etc/postfix")).unwrap();
+    fs::create_dir_all(base.join("var/lib/alias_sync/mock_mail")).unwrap();
+
+    // Symlink alias_sync binary into the mock filesystem so postinst
+    // can find it (it uses resolve_path(base, "/usr/sbin/alias_sync")).
+    let alias_sync_link = base.join("usr/sbin/alias_sync");
+    let _ = fs::remove_file(&alias_sync_link);
+    std::os::unix::fs::symlink(bin_path(), &alias_sync_link).unwrap();
+
+    // Create postinst symlink to the maintainer_scripts binary.
+    let postinst_link = base.join("postinst");
+    std::os::unix::fs::symlink(maintainer_scripts_bin(), &postinst_link).unwrap();
+
+    // ── Phase 1: First install (set up the baseline) ────────────────
+    println!(
+        "  Phase 1: Running 'postinst configure' (first install, DPKG_ROOT={})...",
+        base.display()
+    );
+
+    let output = Command::new(&postinst_link)
+        .arg("configure")
+        .env("DPKG_ROOT", base)
+        .env("LISTEN_PORT", "9001")
+        .env("PEER_ADDRESS", "peer.example.com:9002")
+        .stdin(Stdio::null())
+        .output()
+        .expect("failed to run postinst");
+
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert!(
+        output.status.success(),
+        "postinst configure (first install) should exit 0\nstderr: {stderr}"
+    );
+
+    println!("  postinst (first install) exited successfully");
+    println!("  Verifying postinst created expected files...");
+    // Config and certs should exist.
+    assert!(
+        base.join("etc/alias_sync/config.toml").exists(),
+        "config.toml should exist after first install"
+    );
+    assert!(
+        base.join("etc/alias_sync/server.key").exists(),
+        "server.key should exist after first install"
+    );
+    assert!(
+        base.join("etc/alias_sync/server.crt").exists(),
+        "server.crt should exist after first install"
+    );
+    assert!(
+        base.join("var/lib/alias_sync/auto_aliases").exists(),
+        "auto_aliases should exist after first install"
+    );
+    println!("  config.toml, server.key, server.crt, auto_aliases all exist");
+
+    // ── Phase 2: Simulate existing state ─────────────────────────────
+    println!("  Phase 2: Simulating existing server state (adding alias to file)...");
+    // Write an alias into the alias file to simulate a server that's been running.
+    fs::write(
+        base.join("var/lib/alias_sync/auto_aliases"),
+        "# alias_sync auto-generated aliases — 2026-01-15 Test alias — \nexistingalias: user@example.com\n"
+    )
+    .unwrap();
+    println!("  Added 'existingalias' to auto_aliases");
+
+    // Save the cert and config content to verify they're preserved.
+    let key_before = fs::read_to_string(base.join("etc/alias_sync/server.key")).unwrap();
+    let config_before = fs::read_to_string(base.join("etc/alias_sync/config.toml")).unwrap();
+    println!("  Saved server.key and config.toml content for comparison");
+
+    // ── Phase 3: Clear the mock log ──────────────────────────────────
+    println!("  Phase 3: Clearing mock log (so we can verify only upgrade commands)...");
+    let _ = fs::write(base.join("var/log/mock_commands.log"), "");
+    println!("  Mock log cleared");
+
+    // ── Phase 4: Run postinst upgrade ────────────────────────────────
+    println!("  Phase 4: Running 'postinst configure 0.1.0' (upgrade path)...");
+
+    let output_upgrade = Command::new(&postinst_link)
+        .arg("configure")
+        .arg("0.1.0") // Non-empty old-version triggers upgrade path
+        .env("DPKG_ROOT", base)
+        .env("LISTEN_PORT", "9001")
+        .env("PEER_ADDRESS", "peer.example.com:9002")
+        .stdin(Stdio::null())
+        .output()
+        .expect("failed to run postinst upgrade");
+
+    let stderr_upgrade = String::from_utf8_lossy(&output_upgrade.stderr);
+    assert!(
+        output_upgrade.status.success(),
+        "postinst configure 0.1.0 (upgrade) should exit 0\nstderr: {stderr_upgrade}"
+    );
+    println!("  postinst (upgrade) exited successfully");
+
+    // ── Phase 5: Verify upgrade behavior ─────────────────────────────
+    println!("  Phase 5: Verifying upgrade preserved state and ran correct commands...");
+
+    // 1. Config preserved
+    let config_after = fs::read_to_string(base.join("etc/alias_sync/config.toml")).unwrap();
+    assert_eq!(
+        config_before, config_after,
+        "config.toml should be unchanged after upgrade"
+    );
+    println!("  Config preserved");
+
+    // 2. Certs preserved
+    let key_after = fs::read_to_string(base.join("etc/alias_sync/server.key")).unwrap();
+    assert_eq!(
+        key_before, key_after,
+        "server.key should be unchanged after upgrade"
+    );
+    println!("  Certs preserved");
+
+    // 3. Aliases preserved
+    let aliases_after = fs::read_to_string(base.join("var/lib/alias_sync/auto_aliases")).unwrap();
+    assert!(
+        aliases_after.contains("existingalias"),
+        "auto_aliases should still contain 'existingalias'\ncontent: {aliases_after}"
+    );
+    println!("  Aliases preserved");
+
+    // 4. Mock log shows upgrade commands
+    let log = read_mock_log(base);
+    assert!(
+        log.contains("systemctl") && log.contains("daemon-reload"),
+        "mock log should show 'systemctl daemon-reload'\nlog: {log}"
+    );
+    assert!(
+        log.contains("systemctl") && log.contains("restart"),
+        "mock log should show 'systemctl restart'\nlog: {log}"
+    );
+    println!("  Mock log confirms: systemctl daemon-reload and restart ran");
+
+    // 5. Mock log does NOT show first-install commands
+    assert!(
+        !log.contains("adduser"),
+        "mock log should NOT show 'adduser' during upgrade (user already exists)\nlog: {log}"
+    );
+    println!("  Mock log confirms: no user creation during upgrade");
+
     println!("  PASSED");
 }
 

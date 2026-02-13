@@ -435,7 +435,7 @@ fn postfix_install_guidance(base_path: &Path) -> Result<()> {
     let our_alias_entry = format!("hash:{alias_file_str}");
 
     // 1. alias_maps
-    if alias_maps.contains("auto_aliases") {
+    if alias_maps.contains(alias_file_str.as_ref()) {
         eprintln!("1. alias_maps -- already configured, skipping");
     } else {
         let suggested = if alias_maps.is_empty() {
@@ -452,7 +452,7 @@ fn postfix_install_guidance(base_path: &Path) -> Result<()> {
     eprintln!();
 
     // 2. alias_database
-    if alias_database.contains("auto_aliases") {
+    if alias_database.contains(alias_file_str.as_ref()) {
         eprintln!("2. alias_database -- already configured, skipping");
     } else {
         let suggested = if alias_database.is_empty() {
@@ -620,7 +620,13 @@ pub fn postrm_purge(base_path: &Path) -> Result<()> {
     }
 
     // 2. Remove data files.
-    let data_files = ["auto_aliases", "auto_aliases.db"];
+    // Derive filename from the ALIAS_FILE_PATH constant.
+    let alias_basename = ALIAS_FILE_PATH
+        .rsplit_once('/')
+        .map(|(_, name)| name)
+        .unwrap_or(ALIAS_FILE_PATH);
+    let alias_db = format!("{alias_basename}.db");
+    let data_files = [alias_basename, alias_db.as_str()];
     for name in &data_files {
         let path = var_lib_dir.join(name);
         if path.exists() {
@@ -635,7 +641,10 @@ pub fn postrm_purge(base_path: &Path) -> Result<()> {
         for entry in entries.flatten() {
             let name = entry.file_name();
             let name_str = name.to_string_lossy();
-            if name_str.starts_with("staged.") || name_str.starts_with("sent.") {
+            if name_str.starts_with("staged.")
+                || name_str.starts_with("sent.")
+                || name_str == ".write_test"
+            {
                 eprintln!("  Removing {}", entry.path().display());
                 let _ = fs::remove_file(entry.path());
             }
@@ -658,11 +667,12 @@ pub fn postrm_purge(base_path: &Path) -> Result<()> {
 
 /// Print Postfix cleanup guidance on purge.
 fn postfix_purge_guidance(base_path: &Path) {
-    let _ = base_path; // available for future use
-
     if !command_exists("postconf") {
         return;
     }
+
+    let alias_file_path = resolve_path(base_path, ALIAS_FILE_PATH);
+    let alias_file_str = alias_file_path.to_string_lossy();
 
     eprintln!();
     eprintln!("=== Postfix cleanup suggested ===");
@@ -671,11 +681,11 @@ fn postfix_purge_guidance(base_path: &Path) {
     // Check alias_maps.
     if let Ok(val) = run_cmd_stdout("postconf", &["-h", "alias_maps"]) {
         let val = val.trim();
-        if val.contains("auto_aliases") {
+        if val.contains(alias_file_str.as_ref()) {
             let cleaned: Vec<&str> = val
                 .split(',')
                 .map(|s| s.trim())
-                .filter(|s| !s.contains("auto_aliases"))
+                .filter(|s| !s.contains(alias_file_str.as_ref()))
                 .collect();
             eprintln!("  alias_maps currently: {val}");
             eprintln!("  Suggested:            {}", cleaned.join(", "));
@@ -686,11 +696,11 @@ fn postfix_purge_guidance(base_path: &Path) {
     // Check alias_database.
     if let Ok(val) = run_cmd_stdout("postconf", &["-h", "alias_database"]) {
         let val = val.trim();
-        if val.contains("auto_aliases") {
+        if val.contains(alias_file_str.as_ref()) {
             let cleaned: Vec<&str> = val
                 .split(',')
                 .map(|s| s.trim())
-                .filter(|s| !s.contains("auto_aliases"))
+                .filter(|s| !s.contains(alias_file_str.as_ref()))
                 .collect();
             eprintln!("  alias_database currently: {val}");
             eprintln!("  Suggested:                {}", cleaned.join(", "));
@@ -733,7 +743,9 @@ pub fn prepend_base_path_to_path(base_path: &Path) {
     let bin = base_path.join("usr/bin");
     let current_path = std::env::var("PATH").unwrap_or_default();
     let new_path = format!("{}:{}:{}", sbin.display(), bin.display(), current_path);
-    // SAFETY: Called early in main() before spawning threads.
+    // SAFETY: std::env::set_var is unsafe in Rust 2024 because concurrent
+    // getenv/setenv is UB. This is called early in main(), before any threads
+    // are spawned, so no concurrent access is possible.
     unsafe { std::env::set_var("PATH", &new_path) };
 }
 

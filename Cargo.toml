@@ -20,6 +20,7 @@ serde_json = "1"
 sha2 = "0.10"
 uuid = { version = "1", features = ["v4"] }
 log = "0.4"
+exitcode = "1.1.2"
 
 [package]
 name = "alias_sync"
@@ -47,6 +48,9 @@ syslog = "7"
 
 # CLI
 clap = { version = "4", features = ["derive", "env"] }
+
+# Exit codes
+exitcode = { workspace = true }
 
 # Certificate generation
 rcgen = "0.13"

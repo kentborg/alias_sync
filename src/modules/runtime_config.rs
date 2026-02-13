@@ -171,8 +171,6 @@ impl Config {
             }
         }
 
-        // TODO: Check mTLS key files when mTLS is implemented.
-
         if errors.is_empty() {
             Ok(())
         } else {

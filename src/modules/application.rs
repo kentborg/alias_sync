@@ -15,6 +15,7 @@ use std::thread;
 use std::time::{Duration, Instant};
 
 use anyhow::{Context, Result, bail};
+use exitcode;
 use serde::{Deserialize, Serialize};
 use thiserror::Error;
 use uuid::Uuid;
@@ -39,20 +40,9 @@ use crate::modules::runtime_config::Config;
 // ── Today's date ────────────────────────────────────────────────────
 
 /// Get today's date as a NaiveDate.
-///
-/// chrono is compiled with `default-features = false` (no clock feature),
-/// so we derive the date from SystemTime.
 fn today() -> chrono::NaiveDate {
     chrono::Utc::now().date_naive()
 }
-
-// ── Sysexits codes (used by handle_pipe) ────────────────────────────
-
-const EX_DATAERR: i32 = 65;
-const EX_UNAVAILABLE: i32 = 69;
-const EX_SOFTWARE: i32 = 70;
-const EX_TEMPFAIL: i32 = 75;
-const EX_NOPERM: i32 = 77;
 
 // ── AliasStorage ────────────────────────────────────────────────────
 
@@ -700,7 +690,7 @@ pub fn handle_pipe(config: &Config, sasl_user: &str, sender: &str, recipient: &s
     let mut email_bytes = Vec::new();
     std::io::stdin()
         .read_to_end(&mut email_bytes)
-        .map_err(|e| PipeError::new(EX_TEMPFAIL, format!("failed to read stdin: {e}")))?;
+        .map_err(|e| PipeError::new(exitcode::TEMPFAIL, format!("failed to read stdin: {e}")))?;
 
     // Authenticate.
     match email_auth::validate_pipe_auth(sasl_user, recipient) {
@@ -711,7 +701,7 @@ pub fn handle_pipe(config: &Config, sasl_user: &str, sender: &str, recipient: &s
         }
         Err(email_auth::AuthError::DestinationMismatch { .. }) => {
             return Err(PipeError::new(
-                EX_NOPERM,
+                exitcode::NOPERM,
                 format!(
                     "SASL user '{sasl_user}' not authorized to create aliases for '{recipient}'"
                 ),
@@ -720,12 +710,16 @@ pub fn handle_pipe(config: &Config, sasl_user: &str, sender: &str, recipient: &s
     }
 
     // Parse the e-mail.
-    let request = email_format::parse_alias_request(&email_bytes)
-        .map_err(|e| PipeError::new(EX_DATAERR, format!("invalid alias request e-mail: {e}")))?;
+    let request = email_format::parse_alias_request(&email_bytes).map_err(|e| {
+        PipeError::new(
+            exitcode::DATAERR,
+            format!("invalid alias request e-mail: {e}"),
+        )
+    })?;
 
     // Validate alias name.
     let alias = validate_alias_name(&request.alias_name)
-        .map_err(|e| PipeError::new(EX_DATAERR, format!("invalid alias name: {e}")))?;
+        .map_err(|e| PipeError::new(exitcode::DATAERR, format!("invalid alias name: {e}")))?;
 
     // Destination is the SASL user (pipe restricts to self-delivery).
     let destination = sasl_user;
@@ -735,20 +729,19 @@ pub fn handle_pipe(config: &Config, sasl_user: &str, sender: &str, recipient: &s
 
     // Stage 1: check external alias maps.
     if postfix::alias_exists_in_external_maps(&alias, &config.alias_file(), config.base_path())
-        .map_err(|e| PipeError::new(EX_TEMPFAIL, format!("postfix query failed: {e}")))?
+        .map_err(|e| PipeError::new(exitcode::TEMPFAIL, format!("postfix query failed: {e}")))?
     {
         return Err(PipeError::new(
-            EX_DATAERR,
+            exitcode::DATAERR,
             format!("alias '{alias}' already exists in an external Postfix alias file"),
         ));
     }
 
     // Build sync components.
     let engine = build_engine(config);
-    let tls_state =
-        Arc::new(RwLock::new(load_tls_state(config).map_err(|e| {
-            PipeError::new(EX_TEMPFAIL, format!("TLS setup failed: {e}"))
-        })?));
+    let tls_state = Arc::new(RwLock::new(load_tls_state(config).map_err(|e| {
+        PipeError::new(exitcode::TEMPFAIL, format!("TLS setup failed: {e}"))
+    })?));
     let peer_transport = build_peer_transport(config, tls_state);
     let app_transport = AppTransport::new(&peer_transport);
 
@@ -781,13 +774,16 @@ pub fn handle_pipe(config: &Config, sasl_user: &str, sender: &str, recipient: &s
             Ok(PipeOutcome::ErrorEmailed)
         }
         Err(SyncError::Mismatch) => Err(PipeError::new(
-            EX_UNAVAILABLE,
+            exitcode::UNAVAILABLE,
             "alias files have diverged between servers; manual resolution required",
         )),
         Err(SyncError::PrepareFailed(e)) => {
-            Err(PipeError::new(EX_DATAERR, format!("conflict: {e}")))
+            Err(PipeError::new(exitcode::DATAERR, format!("conflict: {e}")))
         }
-        Err(e) => Err(PipeError::new(EX_SOFTWARE, format!("sync error: {e}"))),
+        Err(e) => Err(PipeError::new(
+            exitcode::SOFTWARE,
+            format!("sync error: {e}"),
+        )),
     }
 }
 

@@ -2,8 +2,21 @@
 
 use super::*;
 
-// SAFETY: Tests run single-threaded per process (cargo test default).
-// PATH manipulation is safe in this context.
+/// Modify the process-wide PATH environment variable.
+///
+/// # Why unsafe
+/// `std::env::set_var` is unsafe in Rust 2024 because environment variables
+/// are process-global. Mutating them while another thread calls `getenv` is
+/// undefined behavior.
+///
+/// # Why this is OK here
+/// This test (`test_run_setup`) is the *only* test in this module that touches
+/// PATH, and it is a single `#[test]` function (not split into parallel tests)
+/// specifically to avoid races. It saves PATH at the start and restores it
+/// at the end.
+unsafe fn set_path(value: &str) {
+    unsafe { std::env::set_var("PATH", value) };
+}
 
 #[test]
 fn test_generate_cert_produces_valid_pem() {
@@ -75,12 +88,8 @@ fn test_run_setup() {
     let temp1 = tempfile::TempDir::new().unwrap();
     let base1 = temp1.path();
     create_mock_postalias(base1);
-    unsafe {
-        std::env::set_var(
-            "PATH",
-            format!("{}:{old_path}", base1.join("usr/sbin").display()),
-        );
-    }
+    // SAFETY: see set_path doc comment.
+    unsafe { set_path(&format!("{}:{old_path}", base1.join("usr/sbin").display())) };
 
     run_setup(base1, Some(8001), Some("localhost:8002".to_string())).unwrap();
 
@@ -95,12 +104,8 @@ fn test_run_setup() {
     let temp2 = tempfile::TempDir::new().unwrap();
     let base2 = temp2.path();
     create_mock_postalias(base2);
-    unsafe {
-        std::env::set_var(
-            "PATH",
-            format!("{}:{old_path}", base2.join("usr/sbin").display()),
-        );
-    }
+    // SAFETY: see set_path doc comment.
+    unsafe { set_path(&format!("{}:{old_path}", base2.join("usr/sbin").display())) };
 
     run_setup(base2, Some(9001), Some("peer.example.com:9002".to_string())).unwrap();
 
@@ -110,12 +115,8 @@ fn test_run_setup() {
 
     // --- Part 3: idempotent (second run doesn't overwrite) ---
     // Re-use base1 which already has config/certs from part 1.
-    unsafe {
-        std::env::set_var(
-            "PATH",
-            format!("{}:{old_path}", base1.join("usr/sbin").display()),
-        );
-    }
+    // SAFETY: see set_path doc comment.
+    unsafe { set_path(&format!("{}:{old_path}", base1.join("usr/sbin").display())) };
 
     let config_before = fs::read_to_string(base1.join("etc/alias_sync/config.toml")).unwrap();
     let key_before = fs::read_to_string(base1.join("etc/alias_sync/server.key")).unwrap();
@@ -126,7 +127,8 @@ fn test_run_setup() {
     let key_after = fs::read_to_string(base1.join("etc/alias_sync/server.key")).unwrap();
 
     // Restore PATH before assertions.
-    unsafe { std::env::set_var("PATH", &old_path) };
+    // SAFETY: see set_path doc comment.
+    unsafe { set_path(&old_path) };
 
     assert_eq!(
         config_before, config_after,
