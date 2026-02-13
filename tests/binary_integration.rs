@@ -1748,14 +1748,20 @@ fn full_deb_build_pipeline() {
                 for tar_entry in tar.entries().unwrap() {
                     let tar_entry = tar_entry.unwrap();
                     let mode = tar_entry.header().mode().unwrap() & 0o777;
-                    let path = tar_entry.path().unwrap().to_string_lossy().to_string();
-                    let normalized = if path.starts_with("./") {
-                        path
-                    } else {
-                        format!("./{path}")
-                    };
+                    // Read the path from raw header bytes, not path(),
+                    // because the tar crate's path() strips "./" — and
+                    // dpkg requires it. This test must catch a missing
+                    // prefix here, not on a server 3,000 miles away.
+                    let raw_name = tar_entry.header().as_old().name;
+                    let raw_path = std::str::from_utf8(
+                        &raw_name[..raw_name
+                            .iter()
+                            .position(|&b| b == 0)
+                            .unwrap_or(raw_name.len())],
+                    )
+                    .unwrap_or("");
                     for (i, name) in script_names.iter().enumerate() {
-                        if normalized == *name {
+                        if raw_path == *name {
                             found_scripts[i] = true;
                             assert_eq!(mode, 0o755, "maintainer script {name} should be mode 755");
                         }
