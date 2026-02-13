@@ -171,7 +171,17 @@ pub fn run_setup(
 
         let (key_pem, cert_pem) = generate_self_signed_cert(&cn)?;
 
-        fs::write(&key_file, key_pem).with_context(|| format!("writing {}", key_file.display()))?;
+        {
+            use std::os::unix::fs::OpenOptionsExt;
+            let mut f = std::fs::OpenOptions::new()
+                .write(true)
+                .create_new(true)
+                .mode(0o600)
+                .open(&key_file)
+                .with_context(|| format!("creating {}", key_file.display()))?;
+            f.write_all(key_pem.as_bytes())
+                .with_context(|| format!("writing {}", key_file.display()))?;
+        }
         fs::write(&cert_file, cert_pem)
             .with_context(|| format!("writing {}", cert_file.display()))?;
     } else {
@@ -495,20 +505,25 @@ fn postfix_install_guidance(base_path: &Path) -> Result<()> {
     eprintln!();
 
     // Prompt for action.
-    eprintln!("Please make these changes now, in another terminal.");
-    eprint!("Press Enter when done (or 's' to skip): ");
-    io::stderr().flush()?;
+    if std::io::stdin().is_terminal() {
+        eprintln!("Please make these changes now, in another terminal.");
+        eprint!("Press Enter when done (or 's' to skip): ");
+        io::stderr().flush()?;
 
-    let mut input = String::new();
-    io::stdin().read_line(&mut input)?;
-    let input = input.trim();
+        let mut input = String::new();
+        io::stdin().read_line(&mut input)?;
+        let input = input.trim();
 
-    if input.eq_ignore_ascii_case("s") {
-        eprintln!("Skipped Postfix configuration. Remember to do it manually.");
+        if input.eq_ignore_ascii_case("s") {
+            eprintln!("Skipped Postfix configuration. Remember to do it manually.");
+        } else {
+            // Run postmap and postfix reload.
+            run_cmd_allow_failure("postmap", &["/etc/postfix/transport"]);
+            run_cmd_allow_failure("postfix", &["reload"]);
+        }
     } else {
-        // Run postmap and postfix reload.
-        run_cmd_allow_failure("postmap", &["/etc/postfix/transport"]);
-        run_cmd_allow_failure("postfix", &["reload"]);
+        eprintln!("Non-interactive mode: skipping Postfix configuration prompt.");
+        eprintln!("Remember to make these changes manually.");
     }
 
     Ok(())
