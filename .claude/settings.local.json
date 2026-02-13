@@ -22,7 +22,8 @@
       "Bash(dpkg:*)",
       "WebSearch",
       "Bash(rustup doc:*)",
-      "Bash(cargo test:*)"
+      "Bash(cargo test:*)",
+      "Bash(fuser:*)"
     ]
   }
 }
