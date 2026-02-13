@@ -117,6 +117,7 @@ fn print_usage() {
 // ── Setup ────────────────────────────────────────────────────────────
 
 /// Commands that live under usr/sbin/ in the debug filesystem.
+#[cfg(debug_assertions)]
 const SBIN_COMMANDS: &[&str] = &[
     "sendmail",
     "postalias",
@@ -132,9 +133,11 @@ const SBIN_COMMANDS: &[&str] = &[
 ];
 
 /// Commands that live under usr/bin/ in the debug filesystem.
+#[cfg(debug_assertions)]
 const BIN_COMMANDS: &[&str] = &["getent", "chown", "chmod"];
 
 /// Relative directories to create under each debug base path.
+#[cfg(debug_assertions)]
 const SETUP_DIRS: &[&str] = &[
     "usr/sbin",
     "usr/bin",
@@ -198,6 +201,7 @@ fn setup_debug_trees() -> Result<ExitCode> {
 }
 
 /// Create (or replace) a symlink at `link` pointing to `target`.
+#[cfg(debug_assertions)]
 fn create_symlink(target: &Path, link: &Path) -> Result<()> {
     // Remove existing symlink/file so ln doesn't fail.
     if link.exists() || link.symlink_metadata().is_ok() {

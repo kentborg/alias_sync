@@ -170,6 +170,10 @@ fmt-check:
 lint:
     cargo clippy --workspace --all-targets -- -D warnings
 
+# Run clippy on release profile (catches dead-code warnings that differ between profiles)
+lint-release:
+    cargo clippy --workspace --all-targets --release -- -D warnings
+
 # Quick check without building
 check:
     cargo check --workspace
@@ -249,7 +253,7 @@ new-example NAME:
 # === CI/CD SIMULATION ===
 
 # Run all CI checks locally
-ci: fmt-check lint test test-deb test-dpkg test-dual doc-check
+ci: fmt-check lint lint-release test test-deb test-dpkg test-dual doc-check
     @echo "All CI checks passed!"
 
 # Pre-commit hook simulation

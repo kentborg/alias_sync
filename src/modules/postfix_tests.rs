@@ -219,6 +219,7 @@ fn error_display_execution_error() {
 /// Instead, invokes mock commands directly by their full filesystem path
 /// and verifies the same behavior that the production wrappers provide.
 #[test]
+#[cfg(debug_assertions)]
 fn mock_command_direct_invocation() {
     use crate::modules::constants::DEBUG_BASE_PATH_A;
 

@@ -1,14 +1,17 @@
 #![allow(clippy::unwrap_used)]
 
 use super::*;
+#[cfg(debug_assertions)]
 use crate::modules::constants::{DEBUG_BASE_PATH_A, DEBUG_BASE_PATH_B};
 use std::os::unix::fs::PermissionsExt;
 use tempfile::TempDir;
 
+#[cfg(debug_assertions)]
 fn debug_fs_a() -> PathBuf {
     PathBuf::from(DEBUG_BASE_PATH_A)
 }
 
+#[cfg(debug_assertions)]
 fn debug_fs_b() -> PathBuf {
     PathBuf::from(DEBUG_BASE_PATH_B)
 }
@@ -29,6 +32,7 @@ fn make_valid_temp_fs() -> Result<TempDir> {
 // --- Config loading and path resolution ---
 
 #[test]
+#[cfg(debug_assertions)]
 fn test_load_config() -> Result<()> {
     let config = Config::load(&debug_fs_a())?;
     assert_eq!(config.listen_port, 8001);
@@ -37,6 +41,7 @@ fn test_load_config() -> Result<()> {
 }
 
 #[test]
+#[cfg(debug_assertions)]
 fn test_resolve_path() -> Result<()> {
     let config = Config::load(&debug_fs_a())?;
     let resolved = config.resolve_path("/etc/alias_sync");
@@ -45,6 +50,7 @@ fn test_resolve_path() -> Result<()> {
 }
 
 #[test]
+#[cfg(debug_assertions)]
 fn test_resolve_path_no_leading_slash() -> Result<()> {
     let config = Config::load(&debug_fs_a())?;
     let with = config.resolve_path("/some/path");
@@ -54,6 +60,7 @@ fn test_resolve_path_no_leading_slash() -> Result<()> {
 }
 
 #[test]
+#[cfg(debug_assertions)]
 fn test_accessor_methods() -> Result<()> {
     let config = Config::load(&debug_fs_a())?;
 
@@ -108,6 +115,7 @@ fn test_resolve_path_production_base() {
 }
 
 #[test]
+#[cfg(debug_assertions)]
 fn test_resolve_path_debug_base() {
     let resolved = resolve_path(Path::new(DEBUG_BASE_PATH_A), "/etc/alias_sync");
     assert_eq!(
@@ -119,6 +127,7 @@ fn test_resolve_path_debug_base() {
 // --- Committed debug filesystems: both instances ---
 
 #[test]
+#[cfg(debug_assertions)]
 fn test_load_config_server_b() -> Result<()> {
     let config = Config::load(&debug_fs_b())?;
     assert_eq!(config.listen_port, 8002);
@@ -127,6 +136,7 @@ fn test_load_config_server_b() -> Result<()> {
 }
 
 #[test]
+#[cfg(debug_assertions)]
 fn test_validate_success_server_b() -> Result<()> {
     let config = Config::load(&debug_fs_b())?;
     assert!(config.validate().is_ok());
@@ -134,6 +144,7 @@ fn test_validate_success_server_b() -> Result<()> {
 }
 
 #[test]
+#[cfg(debug_assertions)]
 fn test_debug_servers_peer_with_each_other() -> Result<()> {
     let a = Config::load(&debug_fs_a())?;
     let b = Config::load(&debug_fs_b())?;
@@ -146,6 +157,7 @@ fn test_debug_servers_peer_with_each_other() -> Result<()> {
 // --- Validation: happy path ---
 
 #[test]
+#[cfg(debug_assertions)]
 fn test_validate_success() -> Result<()> {
     let config = Config::load(&debug_fs_a())?;
     assert!(config.validate().is_ok());
