@@ -86,17 +86,12 @@ build-native:
 
 # Cross-compile for arm64 (Raspberry Pi 4)
 build-arm64:
-    @echo "BLOCKED: Cross-compilation toolchain not yet configured." && \
-    echo "TODO: rustup target add aarch64-unknown-linux-gnu + linker config" && \
-    echo "Remove this guard when ready." && \
-    exit 1
+    cargo build --release --target aarch64-unknown-linux-gnu
 
-# Build .deb package for arm64
-deb-arm64:
-    @echo "BLOCKED: Cross-compilation toolchain not yet configured." && \
-    echo "TODO: rustup target add aarch64-unknown-linux-gnu + linker config" && \
-    echo "Remove this guard when ready." && \
-    exit 1
+# Build .deb package for arm64 (also builds host inject_deb_scripts)
+deb-arm64: build-arm64 build-release
+    cargo deb --no-build --target aarch64-unknown-linux-gnu
+    ./target/release/inject_deb_scripts target/debian target/aarch64-unknown-linux-gnu/release/maintainer_scripts
 
 # Build .deb package for host architecture.
 # cargo-deb cannot handle binary maintainer scripts (it requires UTF-8),
@@ -151,6 +146,10 @@ test-dpkg: build-deb
 # Run dual-daemon .deb lifecycle test
 test-dual: build-deb
     cargo test --test binary_integration dual_daemon_deb_lifecycle -- --nocapture --ignored
+
+# Run dual-daemon arm64 .deb lifecycle test (requires qemu-user-static)
+test-dual-arm64: deb-arm64
+    cargo test --test binary_integration arm64_dual_daemon_deb_lifecycle -- --nocapture --ignored
 
 # Run benchmarks
 bench:
@@ -269,7 +268,7 @@ full-check: clean build test lint doc audit
 # Install development tools
 install-tools:
     rustup component add rustfmt clippy
-    cargo install cargo-watch cargo-tarpaulin cargo-audit cargo-outdated cargo-zigbuild
+    cargo install cargo-watch cargo-tarpaulin cargo-audit cargo-outdated
 
 # Install additional development tools
 install-extras:

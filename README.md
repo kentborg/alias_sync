@@ -101,13 +101,42 @@ than throughput.
 
 ## Testing
 
-293 tests across unit, integration, and installation layers:
+If the goal is to work correctly the first time, testing has to go
+well beyond "does it compile."  There are ~295 tests across four
+layers:
 
-- Library crate unit tests (pure logic, no I/O)
-- Integration tests that spawn the real binary with mock commands
-- Two-instance tests with real mTLS on localhost
-- Installation tests using `fakeroot dpkg --root` against the built
-  `.deb`
+**Unit tests** in each library crate verify parsing, serialization,
+fingerprinting, protocol state machines, crash recovery, and TLS
+certificate handling in isolation. Pure logic, no I/O.
+
+**Integration tests** spawn the real compiled binary as a child
+process with `--base-path` redirection and mock commands standing in
+for Postfix tools and system utilities. These test the CLI, the pipe
+transport (e-mail path), daemon startup and shutdown, signal
+handling, certificate watching, and error cases -- all exercising
+real code paths, not test doubles.
+
+**Two-instance tests** start two daemons on localhost with real mTLS
+certificates, exchange certs, verify connectivity, create aliases at
+both realistic and rapid-fire rates, check duplicate rejection, and
+confirm both servers end up with identical alias files.
+
+**Installation tests** build the actual `.deb` package, install it
+into a temporary root via `fakeroot dpkg --root`, and verify the
+full postinst sequence: user creation, directory setup, certificate
+generation, config file writing, and Postfix guidance output. Purge
+is tested too -- every file and user removed.
+
+**Cross-architecture tests** repeat the two-instance lifecycle using
+the arm64 cross-compiled `.deb`, with binaries running under
+qemu-user-static. This validates that the actual package destined
+for the production Raspberry Pi servers installs and runs correctly
+before it ever leaves the development machine.
+
+A mock commands binary (`mock_commands`) simulates `postconf`,
+`postalias`, `sendmail`, `adduser`, `systemctl`, and others, logging
+every invocation so tests can assert not just outcomes but the exact
+sequence of system interactions.
 
 ```bash
 just ci    # fmt-check, lint, lint-release, test, test-deb,

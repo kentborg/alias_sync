@@ -7,11 +7,17 @@ crate that wires them together.
 
 ```
 alias_sync_claude/
-├── Cargo.toml                  # workspace root + binary crate manifest
+├── .cargo/
+│   └── config.toml           # cross-compilation linker config
+├── Cargo.toml                # workspace root + binary crate manifest
 ├── Justfile
+├── README.md
 │
-├── specs/                      # design specifications (what to build)
-├── docs/                       # project documentation (how we build it)
+├── specs/                    # design specifications (what to build)
+├── docs/                     # project documentation (how we build it)
+│   ├── development/          # planning docs
+│   ├── code-layout.md
+│   └── installation.md
 │
 ├── crates/
 │   ├── sync-protocol/
@@ -31,8 +37,9 @@ alias_sync_claude/
 │   ├── main.rs
 │   ├── lib.rs
 │   ├── bin/
-│   │   ├── mock_commands.rs
-│   │   └── maintainer_scripts.rs
+│   │   ├── inject_deb_scripts.rs
+│   │   ├── maintainer_scripts.rs
+│   │   └── mock_commands.rs
 │   └── modules/
 │       ├── mod.rs
 │       ├── cli.rs
@@ -43,6 +50,7 @@ alias_sync_claude/
 │       ├── postfix.rs
 │       ├── application.rs
 │       ├── installation.rs
+│       ├── deb_inject.rs
 │       └── cert_watch.rs
 │
 ├── packaging/
@@ -54,9 +62,7 @@ alias_sync_claude/
 │       └── postrm             # copy of maintainer_scripts binary
 │
 ├── tests/
-│   ├── integration/
-│   ├── installation/
-│   └── fixtures/
+│   └── binary_integration.rs
 │
 └── data/
     └── debug_filesystems/
@@ -115,6 +121,9 @@ to subcommands.
 - **installation** -- the Rust logic behind postinst, prerm,
   and postrm. User creation, ownership, systemd, Postfix
   guidance, purge cleanup.
+- **deb_inject** -- finds `.deb` files in a directory, unpacks and
+  repacks the control archive to inject compiled maintainer scripts.
+  Used by the `inject_deb_scripts` binary.
 - **cert_watch** -- polls certificate files, decides when to
   reload, calls into the communications crate. Implements the
   5s/30s backoff and never-downgrade policy.
@@ -140,6 +149,16 @@ before cargo-deb packages them. dpkg stores these independently
 in `/var/lib/dpkg/info/`, so even the postrm survives package
 removal. See deb-packaging.md.
 
+### inject_deb_scripts (fourth binary target)
+
+Build tool at `src/bin/inject_deb_scripts.rs`. After cargo-deb
+produces a `.deb` package, this tool opens the archive, unpacks
+the control tarball, adds the compiled `maintainer_scripts` binary
+as postinst/prerm/postrm, and repacks it. This is necessary because
+cargo-deb requires maintainer scripts to be valid UTF-8, which
+compiled binaries are not. Uses the `deb_inject` module. Never
+included in the `.deb` package itself.
+
 ### packaging/
 
 The systemd service file, a README explaining the binary
@@ -151,15 +170,11 @@ artifacts, not source files.
 
 ## Tests
 
-- **Unit tests**: inside each library crate, testing their own
-  logic.
-- **Integration tests** (tests/integration/): spawn the actual
-  binary with --base-path and mock commands. Single-instance
-  tests (setup, pipe, new-alias, status, daemon lifecycle) and
+- **Unit tests**: inside each library crate and in companion
+  `_tests.rs` files for binary crate modules.
+- **Integration tests** (tests/binary_integration.rs): spawn the
+  actual binary with --base-path and mock commands. Single-instance
+  tests (setup, pipe, new-alias, status, daemon lifecycle),
   two-instance tests (two daemons on localhost, real mTLS, real
-  sync).
-- **Installation tests** (tests/installation/): run dpkg --root
-  with the built .deb, verify postinst sequence via
-  mock_commands.log.
-- **Test fixtures** (tests/fixtures/): sample e-mails, sample
-  alias files.
+  sync), installation tests (dpkg --root with fakeroot), and
+  cross-architecture tests (arm64 binaries via qemu-user-static).

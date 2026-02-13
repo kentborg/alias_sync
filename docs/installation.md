@@ -1,21 +1,79 @@
 # Installation Guide
 
-This guide walks through installing alias_sync on a pair of mail
-servers. Both servers are configured identically except for the
-config file (which has different peer addresses) and the mTLS
-certificates (which are unique to each server).
+This guide covers building the `.deb` package and installing it on
+a pair of mail servers.
+
+
+## Building
+
+### Build Requirements
+
+- Rust toolchain (edition 2024)
+- `cargo-deb` (`cargo install cargo-deb`)
+- `just` command runner (`cargo install just`)
+
+For cross-compiling to arm64 (e.g., Raspberry Pi):
+
+- `gcc-aarch64-linux-gnu` (apt package, provides the cross-linker)
+- `rustup target add aarch64-unknown-linux-gnu`
+
+For running the cross-architecture tests on the build machine:
+
+- `qemu-user-static` (apt package)
+- `libc6:arm64` (apt package, requires `dpkg --add-architecture arm64`
+  and `apt update` first)
+
+
+### Building the `.deb` Package
+
+For the host architecture:
+
+    just build-deb
+
+For arm64 (cross-compile):
+
+    just deb-arm64
+
+Both produce the `.deb` in `target/debian/`. For example:
+
+    target/debian/alias-sync_1.0.0-1_arm64.deb
+
+The build compiles the main binary, the maintainer scripts binary,
+and a tool that injects the compiled maintainer scripts into the
+`.deb` control archive (cargo-deb cannot handle binary maintainer
+scripts natively).
+
+
+### Running Tests Before Deploying
+
+    just ci                # full CI suite (~45s)
+    just test-dual-arm64   # arm64 two-instance lifecycle test
+
+The `test-dual-arm64` recipe cross-compiles, builds the arm64 `.deb`,
+installs it via `fakeroot dpkg --root`, starts two daemons under
+qemu-user-static, exchanges certificates, creates and syncs aliases,
+and verifies consistency. This exercises the actual production
+artifact on the development machine.
+
+
+## Installing
+
+This section walks through installing on a pair of mail servers.
+Both servers are configured identically except for the config file
+(which has different peer addresses) and the mTLS certificates
+(which are unique to each server).
 
 Perform all steps on both servers unless noted otherwise.
 
 
-## Prerequisites
+### Prerequisites
 
 - Postfix running and handling mail for the relevant domains
 - SASL authentication configured on submission ports (465/587)
-- A `.deb` package file (e.g., `alias-sync_1.0.0_amd64.deb`)
+- A `.deb` package file (e.g., `alias-sync_1.0.0-1_arm64.deb`)
 
 
-## Step 1: Choose Port Numbers and Addresses
+### Step 1: Choose Port Numbers and Addresses
 
 Before installing anything, decide on a port number for each
 server. Both servers can use the same port (typical) or different
@@ -32,7 +90,7 @@ Example for two servers with the same port:
 Write these down. You will need them during installation.
 
 
-## Step 2: Open Firewall Ports
+### Step 2: Open Firewall Ports
 
 Each server must accept inbound TCP connections on its listen port
 from the other server. This may require changes in two places:
@@ -43,7 +101,7 @@ from the other server. This may require changes in two places:
 Open the ports now, before installing the package.
 
 
-### Testing Port Reachability
+#### Testing Port Reachability
 
 Use `nc` (netcat) to verify that traffic can flow in both
 directions. On most Debian systems `nc` is already installed
@@ -66,7 +124,7 @@ from server-a). If either direction fails, fix the firewall
 or router before proceeding.
 
 
-## Step 3: Install the Package
+### Step 3: Install the Package
 
 Copy the `.deb` file to each server and install it with `dpkg`.
 The `LISTEN_PORT` and `PEER_ADDRESS` environment variables pass
@@ -75,12 +133,12 @@ configuration to the installer.
 On server-a:
 
     sudo env LISTEN_PORT=8001 PEER_ADDRESS=server-b.example:8001 \
-        dpkg -i alias-sync_1.0.0_amd64.deb
+        dpkg -i alias-sync_1.0.0_arm64.deb
 
 On server-b:
 
     sudo env LISTEN_PORT=8001 PEER_ADDRESS=server-a.example:8001 \
-        dpkg -i alias-sync_1.0.0_amd64.deb
+        dpkg -i alias-sync_1.0.0_arm64.deb
 
 (The `env` is needed because `sudo` strips environment variables
 by default.)
@@ -89,7 +147,7 @@ Replace the port numbers and addresses with your values from
 Step 1.
 
 
-### What Happens During Installation
+#### What Happens During Installation
 
 The postinst script performs these steps automatically:
 
@@ -124,7 +182,7 @@ Finally, the installer prints remaining manual steps and pauses
 for you to read them.
 
 
-## Step 4: Exchange Certificates
+### Step 4: Exchange Certificates
 
 Each server generated its own certificate during installation.
 Copy each server's public certificate to the other server as
@@ -147,7 +205,7 @@ No restart is needed. Within 30 seconds the daemon will transition
 from degraded mode to healthy.
 
 
-## Step 5: Add Users to the Group
+### Step 5: Add Users to the Group
 
 Any user who should be able to create aliases via the CLI
 (`new-alias` subcommand) needs to be in the `alias_sync` group:
@@ -158,7 +216,7 @@ This is not needed for the e-mail path (pipe subcommand), which
 is invoked by Postfix as the `alias_sync` user.
 
 
-## Step 6: Verify
+### Step 6: Verify
 
 Run the status command on both servers:
 
@@ -175,7 +233,7 @@ If status reports the peer as unreachable, check the firewall
 (Step 2) and certificate exchange (Step 4) first.
 
 
-## Uninstallation
+### Uninstallation
 
 To remove the package and all its data:
 

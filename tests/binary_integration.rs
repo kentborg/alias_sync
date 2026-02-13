@@ -171,8 +171,8 @@ fn setup_server_filesystem(
 ///
 /// Returns the child process handle. Use `DaemonGuard` to ensure
 /// cleanup on test failure.
-fn start_daemon(base: &Path, port: u16) -> Child {
-    let mut child = Command::new(bin_path())
+fn start_daemon(bin: &str, base: &Path, port: u16) -> Child {
+    let mut child = Command::new(bin)
         .arg("--base-path")
         .arg(base)
         .arg("daemon")
@@ -393,7 +393,7 @@ fn daemon_lifecycle_and_clean_shutdown() {
     fs::write(var_lib_dir.join("auto_aliases"), "").unwrap();
 
     println!("  Starting daemon (no peer cert, degraded mode)...");
-    let mut child = start_daemon(base, port);
+    let mut child = start_daemon(bin_path(), base, port);
     println!(
         "  Daemon running (PID {}), accepting connections on port {}",
         child.id(),
@@ -555,7 +555,7 @@ fn status_with_running_daemon() {
         fixture.port_a, fixture.port_b
     );
     println!("  Starting daemon on server A (port {})...", fixture.port_a);
-    let _guard = DaemonGuard::new(start_daemon(fixture.base_a(), fixture.port_a));
+    let _guard = DaemonGuard::new(start_daemon(bin_path(), fixture.base_a(), fixture.port_a));
     println!("  Daemon A running");
 
     println!("  Running 'status' from server B (peers with A)...");
@@ -601,7 +601,7 @@ fn new_alias_full_sync() {
         fixture.port_a, fixture.port_b
     );
     println!("  Starting daemon on server A (port {})...", fixture.port_a);
-    let _guard = DaemonGuard::new(start_daemon(fixture.base_a(), fixture.port_a));
+    let _guard = DaemonGuard::new(start_daemon(bin_path(), fixture.base_a(), fixture.port_a));
     println!("  Daemon A running");
 
     // Show alias files before.
@@ -711,7 +711,7 @@ fn new_alias_conflict_detection() {
         fixture.port_a, fixture.port_b
     );
     println!("  Starting daemon on server A (port {})...", fixture.port_a);
-    let _guard = DaemonGuard::new(start_daemon(fixture.base_a(), fixture.port_a));
+    let _guard = DaemonGuard::new(start_daemon(bin_path(), fixture.base_a(), fixture.port_a));
     println!("  Daemon A running");
 
     println!("  Creating first alias 'conflictalias' -> 'user@example.com'...");
@@ -895,7 +895,7 @@ fn pipe_subcommand_full_email_sync() {
         fixture.port_a, fixture.port_b
     );
     println!("  Starting daemon on server A (port {})...", fixture.port_a);
-    let _guard = DaemonGuard::new(start_daemon(fixture.base_a(), fixture.port_a));
+    let _guard = DaemonGuard::new(start_daemon(bin_path(), fixture.base_a(), fixture.port_a));
     println!("  Daemon A running");
 
     println!(
@@ -1082,7 +1082,7 @@ fn pipe_sasl_user_mismatch_rejected() {
         fixture.port_a, fixture.port_b
     );
     println!("  Starting daemon on server A (port {})...", fixture.port_a);
-    let _guard = DaemonGuard::new(start_daemon(fixture.base_a(), fixture.port_a));
+    let _guard = DaemonGuard::new(start_daemon(bin_path(), fixture.base_a(), fixture.port_a));
     println!("  Daemon A running");
 
     println!("  Composing RFC 5322 e-mail (Subject: mismatchalias, Body: 'Test description')...");
@@ -1799,8 +1799,9 @@ fn dpkg_install_and_purge() {
         Ok(path) => path,
         Err(_) => {
             panic!(
-                "No .deb found in target/debian/.\n\
-                 Run 'just ci' or 'just build-deb' first."
+                "No .deb found in {}.\n\
+                 Run 'just build-deb' or 'just deb-arm64' first.",
+                deb_dir.display()
             );
         }
     };
@@ -1868,6 +1869,7 @@ fn dpkg_install_and_purge() {
             &format!("--root={}", base.display()),
             "--install",
             "--force-depends",
+            "--force-architecture",
             "--force-script-chrootless",
             deb_path.to_str().unwrap(),
         ])
@@ -1973,6 +1975,7 @@ fn dpkg_install_and_purge() {
             &format!("--root={}", base.display()),
             "--purge",
             "--force-depends",
+            "--force-architecture",
             "--force-script-chrootless",
             "alias-sync",
         ])
@@ -2075,6 +2078,7 @@ fn install_server_via_dpkg(base: &Path, deb_path: &Path, port: u16, peer_addr: &
             &format!("--root={}", base.display()),
             "--install",
             "--force-depends",
+            "--force-architecture",
             "--force-script-chrootless",
             deb_path.to_str().unwrap(),
         ])
@@ -2095,12 +2099,13 @@ fn install_server_via_dpkg(base: &Path, deb_path: &Path, port: u16, peer_addr: &
 
 /// Run new-alias command via the debug binary with --base-path.
 fn run_new_alias(
+    bin: &str,
     base: &Path,
     alias: &str,
     destination: &str,
     description: &str,
 ) -> std::process::Output {
-    Command::new(bin_path())
+    Command::new(bin)
         .args([
             "--base-path",
             base.to_str().unwrap(),
@@ -2115,28 +2120,22 @@ fn run_new_alias(
 
 // ── Dual-daemon lifecycle test ──────────────────────────────────────
 
-/// Full dual-daemon lifecycle test: install two .deb packages via dpkg,
-/// start both daemons in degraded mode, exchange certificates, verify
-/// connectivity, create aliases at realistic and rapid-fire rates,
+/// Implementation of dual-daemon lifecycle test: install two .deb packages
+/// via dpkg, start both daemons in degraded mode, exchange certificates,
+/// verify connectivity, create aliases at realistic and rapid-fire rates,
 /// verify error handling, and confirm final consistency.
-#[test]
-#[ignore]
-fn dual_daemon_deb_lifecycle() {
-    println!("\n=== dual_daemon_deb_lifecycle ===");
-    println!("  This test installs two .deb packages, starts both daemons,");
-    println!("  exchanges certificates, and runs real sync transactions.\n");
-
+fn dual_daemon_lifecycle_impl(bin: &str, deb_dir: &Path) {
     // ── Phase 1: Install two servers via dpkg ────────────────────────
     println!("Phase 1: Installing .deb packages via dpkg...");
 
     // Check prerequisites: .deb exists.
-    let deb_dir = Path::new("target/debian");
     let deb_path = match alias_sync::modules::deb_inject::find_deb(deb_dir) {
         Ok(path) => path,
         Err(_) => {
             panic!(
-                "No .deb found in target/debian/.\n\
-                 Run 'just ci' or 'just build-deb' first."
+                "No .deb found in {}.\n\
+                 Run 'just build-deb' or 'just deb-arm64' first.",
+                deb_dir.display()
             );
         }
     };
@@ -2226,10 +2225,10 @@ fn dual_daemon_deb_lifecycle() {
     // ── Phase 2: Start both daemons (degraded mode) ──────────────────
     println!("\nPhase 2: Starting daemons in degraded mode (no peer.crt yet)...");
 
-    let _guard_a = DaemonGuard::new(start_daemon(base_a, port_a));
+    let _guard_a = DaemonGuard::new(start_daemon(bin, base_a, port_a));
     println!("  Daemon A running (port {})", port_a);
 
-    let _guard_b = DaemonGuard::new(start_daemon(base_b, port_b));
+    let _guard_b = DaemonGuard::new(start_daemon(bin, base_b, port_b));
     println!("  Daemon B running (port {})", port_b);
 
     println!("  Both daemons in degraded mode — cert-watch polling every 5s");
@@ -2263,7 +2262,7 @@ fn dual_daemon_deb_lifecycle() {
     // ── Phase 4: Verify connectivity ──────────────────────────────────
     println!("\nPhase 4: Verifying peer connectivity...");
 
-    let status_a = Command::new(bin_path())
+    let status_a = Command::new(bin)
         .args(["--base-path", base_a.to_str().unwrap(), "status"])
         .output()
         .expect("failed to run status on A");
@@ -2277,7 +2276,7 @@ fn dual_daemon_deb_lifecycle() {
     );
     println!("  Server A: Peer ok, Consistency ok");
 
-    let status_b = Command::new(bin_path())
+    let status_b = Command::new(bin)
         .args(["--base-path", base_b.to_str().unwrap(), "status"])
         .output()
         .expect("failed to run status on B");
@@ -2295,6 +2294,7 @@ fn dual_daemon_deb_lifecycle() {
     println!("\nPhase 5: Creating aliases at realistic rate (B→A)...");
 
     let output1 = run_new_alias(
+        bin,
         base_b,
         "testalias1",
         "user1@example.com",
@@ -2311,6 +2311,7 @@ fn dual_daemon_deb_lifecycle() {
     std::thread::sleep(Duration::from_secs(1));
 
     let output2 = run_new_alias(
+        bin,
         base_b,
         "testalias2",
         "user2@example.com",
@@ -2355,6 +2356,7 @@ fn dual_daemon_deb_lifecycle() {
 
     for i in 1..=5 {
         let output = run_new_alias(
+            bin,
             base_a,
             &format!("rapid{}", i),
             &format!("rapid{}@example.com", i),
@@ -2402,7 +2404,13 @@ fn dual_daemon_deb_lifecycle() {
     // ── Phase 7: Error cases ──────────────────────────────────────────
     println!("\nPhase 7: Error cases...");
 
-    let duplicate = run_new_alias(base_b, "testalias1", "other@example.com", "Duplicate test");
+    let duplicate = run_new_alias(
+        bin,
+        base_b,
+        "testalias1",
+        "other@example.com",
+        "Duplicate test",
+    );
     assert!(
         !duplicate.status.success(),
         "Duplicate alias creation should fail"
@@ -2418,7 +2426,7 @@ fn dual_daemon_deb_lifecycle() {
     // ── Phase 8: Final consistency check ──────────────────────────────
     println!("\nPhase 8: Final consistency check...");
 
-    let final_status_a = Command::new(bin_path())
+    let final_status_a = Command::new(bin)
         .args(["--base-path", base_a.to_str().unwrap(), "status"])
         .output()
         .expect("failed to run status on A");
@@ -2431,7 +2439,7 @@ fn dual_daemon_deb_lifecycle() {
         "Server A final status should show Peer: ok and Consistency: ok\nstdout: {final_stdout_a}"
     );
 
-    let final_status_b = Command::new(bin_path())
+    let final_status_b = Command::new(bin)
         .args(["--base-path", base_b.to_str().unwrap(), "status"])
         .output()
         .expect("failed to run status on B");
@@ -2492,4 +2500,57 @@ fn dual_daemon_deb_lifecycle() {
     println!("  Both daemons stopped cleanly");
 
     println!("\n  PASSED — Full dual-daemon .deb lifecycle test complete!");
+}
+
+/// Full dual-daemon lifecycle test: install two .deb packages via dpkg,
+/// start both daemons in degraded mode, exchange certificates, verify
+/// connectivity, create aliases at realistic and rapid-fire rates,
+/// verify error handling, and confirm final consistency.
+#[test]
+#[ignore]
+fn dual_daemon_deb_lifecycle() {
+    println!("\n=== dual_daemon_deb_lifecycle ===");
+    println!("  This test installs two .deb packages, starts both daemons,");
+    println!("  exchanges certificates, and runs real sync transactions.\n");
+
+    dual_daemon_lifecycle_impl(bin_path(), Path::new("target/debian"));
+}
+
+/// Full dual-daemon lifecycle test using arm64 cross-compiled binaries.
+/// Requires: qemu-user-static installed, `just deb-arm64` run first.
+/// The arm64 binaries run transparently via binfmt_misc.
+#[test]
+#[ignore]
+fn arm64_dual_daemon_deb_lifecycle() {
+    println!("\n=== arm64_dual_daemon_deb_lifecycle ===");
+    println!("  This test uses arm64 cross-compiled binaries via qemu-user-static.\n");
+
+    let arm64_bin = "target/aarch64-unknown-linux-gnu/release/alias_sync";
+
+    // Verify the arm64 binary exists.
+    if !Path::new(arm64_bin).exists() {
+        panic!(
+            "arm64 binary not found at {arm64_bin}.\n\
+             Run 'just deb-arm64' first."
+        );
+    }
+
+    // Verify it actually runs (qemu-user-static + binfmt_misc working).
+    let check = Command::new(arm64_bin)
+        .arg("--help")
+        .output()
+        .expect("failed to execute arm64 binary — is qemu-user-static installed?");
+    if !check.status.success() {
+        panic!(
+            "arm64 binary failed to run. Ensure qemu-user-static is installed \
+             and binfmt_misc is registered.\nstderr: {}",
+            String::from_utf8_lossy(&check.stderr)
+        );
+    }
+    println!("  arm64 binary runs via qemu — binfmt_misc working");
+
+    dual_daemon_lifecycle_impl(
+        arm64_bin,
+        Path::new("target/debian"),
+    );
 }
