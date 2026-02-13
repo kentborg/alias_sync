@@ -33,6 +33,14 @@ fn run() -> anyhow::Result<()> {
         .file_name()
         .and_then(|n| n.to_str())
         .unwrap_or("maintainer_scripts");
+    // dpkg stores scripts as "{package}.{script}" (e.g. "alias-sync.postinst")
+    // in /var/lib/dpkg/info/. The deb package name uses hyphens while
+    // CARGO_PKG_NAME uses underscores. Strip everything up to and including
+    // the last '.' to handle both conventions and any package name.
+    let name = match name.rsplit_once('.') {
+        Some((_, suffix)) => suffix,
+        None => name,
+    };
 
     // Derive base_path from DPKG_ROOT (default: /).
     let dpkg_root = std::env::var("DPKG_ROOT").unwrap_or_default();
@@ -91,7 +99,8 @@ fn handle_postinst(base_path: &Path, args: &[String]) -> anyhow::Result<()> {
 
     match action {
         "configure" => {
-            let old_version = args.get(1).map(|s| s.as_str());
+            // dpkg passes an empty string (not absent arg) for first install.
+            let old_version = args.get(1).map(|s| s.as_str()).filter(|s| !s.is_empty());
             if old_version.is_some() {
                 // Upgrade.
                 installation::postinst_configure_upgrade(base_path)

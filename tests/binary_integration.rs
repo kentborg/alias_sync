@@ -60,6 +60,8 @@ const SBIN_COMMANDS: &[&str] = &[
     "deluser",
     "delgroup",
     "systemctl",
+    "ldconfig",
+    "start-stop-daemon",
 ];
 
 /// Commands that live under usr/bin/ in the mock filesystem.
@@ -1618,5 +1620,256 @@ fn full_deb_build_pipeline() {
     assert!(found_data, "missing data.tar.xz member");
 
     println!("  .deb structure verified: debian-binary + control.tar.xz + data.tar.xz");
+    println!("  PASSED");
+}
+
+// ── dpkg --root integration test ────────────────────────────────────
+
+/// Install and purge the .deb via dpkg --root, verifying the full
+/// dpkg lifecycle: file extraction, postinst configure, prerm remove,
+/// postrm purge.
+#[test]
+fn dpkg_install_and_purge() {
+    println!("\n=== dpkg_install_and_purge ===");
+
+    // ── Prerequisites ────────────────────────────────────────────────
+    println!("  Checking prerequisites...");
+
+    // Check that the .deb exists (built by `just test-deb` or `just ci`).
+    let deb_dir = Path::new("target/debian");
+    let deb_path = match alias_sync::modules::deb_inject::find_deb(deb_dir) {
+        Ok(path) => path,
+        Err(_) => {
+            panic!(
+                "No .deb found in target/debian/.\n\
+                 Run 'just ci' or 'just build-deb' first."
+            );
+        }
+    };
+    println!("  Found .deb: {}", deb_path.display());
+
+    // Check that fakeroot is available.
+    let fakeroot_check = Command::new("fakeroot")
+        .arg("--version")
+        .output()
+        .expect("failed to check fakeroot");
+    if !fakeroot_check.status.success() {
+        panic!("fakeroot not installed. Install with: sudo apt install fakeroot");
+    }
+    println!("  fakeroot is available");
+
+    // ── Setup ────────────────────────────────────────────────────────
+    let tmp = tempfile::tempdir().expect("tempdir");
+    let base = tmp.path();
+    println!("  Tempdir: {}", base.display());
+
+    println!("  Creating dpkg admin structure...");
+    // Create dpkg admin structure.
+    fs::create_dir_all(base.join("var/lib/dpkg/info")).unwrap();
+    fs::create_dir_all(base.join("var/lib/dpkg/updates")).unwrap();
+    fs::create_dir_all(base.join("var/lib/dpkg/triggers")).unwrap();
+    fs::write(base.join("var/lib/dpkg/status"), "").unwrap();
+    fs::write(base.join("var/lib/dpkg/available"), "").unwrap();
+
+    // Create mock command symlinks.
+    create_mock_symlinks(base);
+    println!("  Created mock command symlinks");
+
+    // Create etc/passwd (needed by mock getent).
+    fs::create_dir_all(base.join("etc")).unwrap();
+    fs::write(base.join("etc/passwd"), "").unwrap();
+    println!("  Created etc/passwd");
+
+    // Create etc/postfix/ (needed by postinst).
+    fs::create_dir_all(base.join("etc/postfix")).unwrap();
+    println!("  Created etc/postfix/");
+
+    // Create var/lib/alias_sync/mock_mail/ (needed by mock sendmail).
+    fs::create_dir_all(base.join("var/lib/alias_sync/mock_mail")).unwrap();
+    println!("  Created var/lib/alias_sync/mock_mail/");
+
+    // ── Phase 1: Install ─────────────────────────────────────────────
+    println!("  Phase 1: Installing .deb via dpkg --root...");
+
+    // dpkg expects ldconfig and start-stop-daemon in PATH (host environment).
+    // Prepend the mock usr/sbin to PATH so dpkg finds them.
+    // Also set ALIAS_SYNC_BASE_PATH so mock commands work when invoked.
+    let original_path = std::env::var("PATH").unwrap_or_default();
+    let mock_sbin = base.join("usr/sbin");
+    let mock_bin = base.join("usr/bin");
+    let new_path = format!(
+        "{}:{}:{}",
+        mock_sbin.display(),
+        mock_bin.display(),
+        original_path
+    );
+
+    let install_output = Command::new("fakeroot")
+        .args([
+            "dpkg",
+            &format!("--root={}", base.display()),
+            "--install",
+            "--force-depends",
+            "--force-script-chrootless",
+            deb_path.to_str().unwrap(),
+        ])
+        .env("LISTEN_PORT", "9001")
+        .env("PEER_ADDRESS", "peer.example.com:9002")
+        .env("PATH", &new_path)
+        .env("ALIAS_SYNC_BASE_PATH", base)
+        .stdin(Stdio::null())
+        .output()
+        .expect("failed to run dpkg install");
+
+    let install_stdout = String::from_utf8_lossy(&install_output.stdout);
+    let install_stderr = String::from_utf8_lossy(&install_output.stderr);
+
+    if !install_output.status.success() {
+        println!("  dpkg install failed!");
+        println!("  stdout: {install_stdout}");
+        println!("  stderr: {install_stderr}");
+    }
+
+    assert!(
+        install_output.status.success(),
+        "dpkg install should exit 0\nstdout: {install_stdout}\nstderr: {install_stderr}"
+    );
+    println!("  dpkg install exited successfully");
+
+    // ── Phase 1 verification ─────────────────────────────────────────
+    println!("  Verifying installed files...");
+
+    // Binary extracted.
+    assert!(
+        base.join("usr/sbin/alias_sync").exists(),
+        "alias_sync binary should be extracted"
+    );
+    println!("    Binary: usr/sbin/alias_sync");
+
+    // Systemd service extracted.
+    assert!(
+        base.join("lib/systemd/system/alias_sync.service").exists(),
+        "systemd service should be extracted"
+    );
+    println!("    Systemd service: lib/systemd/system/alias_sync.service");
+
+    // Config created by postinst.
+    let config_path = base.join("etc/alias_sync/config.toml");
+    assert!(
+        config_path.exists(),
+        "config.toml should exist after postinst"
+    );
+    println!("    Config: etc/alias_sync/config.toml");
+
+    // Config contains correct values.
+    let config = fs::read_to_string(&config_path).unwrap();
+    assert!(
+        config.contains("listen_port = 9001"),
+        "config should contain listen_port = 9001, got: {config}"
+    );
+    assert!(
+        config.contains("peer_address"),
+        "config should contain peer_address, got: {config}"
+    );
+    println!("      Config contains listen_port = 9001 and peer_address");
+
+    // Certs generated.
+    assert!(
+        base.join("etc/alias_sync/server.key").exists(),
+        "server.key should exist after postinst"
+    );
+    assert!(
+        base.join("etc/alias_sync/server.crt").exists(),
+        "server.crt should exist after postinst"
+    );
+    println!("    Certs: etc/alias_sync/server.key and server.crt");
+
+    // Alias file created.
+    assert!(
+        base.join("var/lib/alias_sync/auto_aliases").exists(),
+        "auto_aliases should exist after postinst"
+    );
+    println!("    Alias file: var/lib/alias_sync/auto_aliases");
+
+    // Mock log shows expected commands.
+    let log = read_mock_log(base);
+    assert!(
+        log.contains("getent") || log.contains("adduser"),
+        "mock log should show user creation commands\nlog: {log}"
+    );
+    assert!(
+        log.contains("systemctl"),
+        "mock log should show systemctl invocation\nlog: {log}"
+    );
+    assert!(
+        log.contains("chown") || log.contains("chmod"),
+        "mock log should show ownership commands\nlog: {log}"
+    );
+    println!("    Mock log shows: user creation, systemctl, ownership commands");
+
+    // ── Phase 2: Purge ───────────────────────────────────────────────
+    println!("  Phase 2: Purging package via dpkg --purge...");
+    let purge_output = Command::new("fakeroot")
+        .args([
+            "dpkg",
+            &format!("--root={}", base.display()),
+            "--purge",
+            "--force-depends",
+            "--force-script-chrootless",
+            "alias-sync",
+        ])
+        .env("PATH", &new_path)
+        .env("ALIAS_SYNC_BASE_PATH", base)
+        .stdin(Stdio::null())
+        .output()
+        .expect("failed to run dpkg purge");
+
+    let purge_stdout = String::from_utf8_lossy(&purge_output.stdout);
+    let purge_stderr = String::from_utf8_lossy(&purge_output.stderr);
+
+    if !purge_output.status.success() {
+        println!("  dpkg purge failed!");
+        println!("  stdout: {purge_stdout}");
+        println!("  stderr: {purge_stderr}");
+    }
+
+    assert!(
+        purge_output.status.success(),
+        "dpkg purge should exit 0\nstdout: {purge_stdout}\nstderr: {purge_stderr}"
+    );
+    println!("  dpkg purge exited successfully");
+
+    // ── Phase 2 verification ─────────────────────────────────────────
+    println!("  Verifying files were removed...");
+
+    // Config removed.
+    assert!(
+        !config_path.exists(),
+        "config.toml should be removed after purge"
+    );
+    println!("    Config removed: etc/alias_sync/config.toml");
+
+    // Key removed.
+    assert!(
+        !base.join("etc/alias_sync/server.key").exists(),
+        "server.key should be removed after purge"
+    );
+    println!("    Key removed: etc/alias_sync/server.key");
+
+    // Alias file removed.
+    assert!(
+        !base.join("var/lib/alias_sync/auto_aliases").exists(),
+        "auto_aliases should be removed after purge"
+    );
+    println!("    Alias file removed: var/lib/alias_sync/auto_aliases");
+
+    // Mock log shows deluser.
+    let log_purge = read_mock_log(base);
+    assert!(
+        log_purge.contains("deluser"),
+        "mock log should show deluser after purge\nlog: {log_purge}"
+    );
+    println!("    Mock log confirms deluser ran (user cleaned up)");
+
     println!("  PASSED");
 }

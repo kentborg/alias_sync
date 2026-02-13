@@ -144,6 +144,10 @@ test-integration:
 test-deb: build-release
     cargo test --test binary_integration full_deb_build_pipeline -- --nocapture
 
+# Install and purge the .deb via dpkg --root (requires fakeroot)
+test-dpkg: build-deb
+    cargo test --test binary_integration dpkg_install_and_purge -- --nocapture
+
 # Run benchmarks
 bench:
     cargo bench
@@ -241,7 +245,7 @@ new-example NAME:
 # === CI/CD SIMULATION ===
 
 # Run all CI checks locally
-ci: fmt-check lint test test-deb doc-check
+ci: fmt-check lint test test-deb test-dpkg doc-check
     @echo "All CI checks passed!"
 
 # Pre-commit hook simulation

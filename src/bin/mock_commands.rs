@@ -94,6 +94,8 @@ fn run() -> Result<ExitCode> {
         "chown" => mock_chown(&args),
         "chmod" => mock_chmod(&args),
         "systemctl" => mock_systemctl(&args),
+        "ldconfig" => mock_ldconfig(&args),
+        "start-stop-daemon" => mock_start_stop_daemon(&args),
         _ => bail!("unknown command: {name}"),
     }
 }
@@ -107,7 +109,7 @@ fn print_usage() {
     eprintln!("Or link/rename this binary to a supported command name:");
     eprintln!("  sendmail   postconf   postalias   postmap   postfix");
     eprintln!("  adduser    deluser    delgroup    getent    chown     chmod");
-    eprintln!("  systemctl");
+    eprintln!("  systemctl  ldconfig   start-stop-daemon");
     eprintln!();
     eprintln!("Symlinked commands require {BASE_PATH_ENV} environment variable.");
 }
@@ -125,6 +127,8 @@ const SBIN_COMMANDS: &[&str] = &[
     "deluser",
     "delgroup",
     "systemctl",
+    "ldconfig",
+    "start-stop-daemon",
 ];
 
 /// Commands that live under usr/bin/ in the debug filesystem.
@@ -567,4 +571,14 @@ fn mock_systemctl(args: &[String]) -> Result<ExitCode> {
             bail!("mock systemctl: unknown action '{action}'");
         }
     }
+}
+
+/// dpkg calls ldconfig after unpacking shared libraries. No-op for us.
+fn mock_ldconfig(_args: &[String]) -> Result<ExitCode> {
+    Ok(ExitCode::SUCCESS)
+}
+
+/// dpkg uses start-stop-daemon internally. No-op for us.
+fn mock_start_stop_daemon(_args: &[String]) -> Result<ExitCode> {
+    Ok(ExitCode::SUCCESS)
 }
