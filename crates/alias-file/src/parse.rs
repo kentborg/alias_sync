@@ -51,7 +51,8 @@ pub fn parse(input: &str) -> (AliasFile, Vec<ParseWarning>) {
                 // Try to parse the metadata
                 match parse_metadata(line, meta_line_number, &mut warnings) {
                     Some((date, description, extra_fields)) => {
-                        let (alias, targets) = parse_alias_line(alias_line);
+                        let (alias, mut targets) = parse_alias_line(alias_line);
+                        consume_continuations(&mut lines, &mut targets);
                         entries.push(FileEntry::Conforming(AliasEntry {
                             date,
                             description,
@@ -62,7 +63,8 @@ pub fn parse(input: &str) -> (AliasFile, Vec<ParseWarning>) {
                     }
                     None => {
                         // Invalid date -- fallback to LegacyAlias
-                        let (alias, targets) = parse_alias_line(alias_line);
+                        let (alias, mut targets) = parse_alias_line(alias_line);
+                        consume_continuations(&mut lines, &mut targets);
                         entries.push(FileEntry::LegacyAlias {
                             alias,
                             targets,
@@ -89,7 +91,8 @@ pub fn parse(input: &str) -> (AliasFile, Vec<ParseWarning>) {
 
         // Plain alias line (no preceding metadata)?
         if is_alias_line(line) {
-            let (alias, targets) = parse_alias_line(line);
+            let (alias, mut targets) = parse_alias_line(line);
+            consume_continuations(&mut lines, &mut targets);
             entries.push(FileEntry::LegacyAlias {
                 alias,
                 targets,
@@ -230,6 +233,32 @@ fn is_alias_line(line: &str) -> bool {
             !name_part.contains(' ')
         }
         _ => false,
+    }
+}
+
+/// Check if a line is a continuation line (starts with whitespace, is not blank).
+///
+/// In Postfix alias files, a line that begins with a space or tab is
+/// appended to the previous logical line.
+fn is_continuation_line(line: &str) -> bool {
+    !line.is_empty() && line.starts_with([' ', '\t']) && !line.trim().is_empty()
+}
+
+/// Consume continuation lines from the iterator and append their targets.
+fn consume_continuations(
+    lines: &mut std::iter::Peekable<std::iter::Enumerate<std::str::Lines<'_>>>,
+    targets: &mut Vec<String>,
+) {
+    while lines
+        .peek()
+        .is_some_and(|&(_, next_line)| is_continuation_line(next_line))
+    {
+        let (_, cont_line) = lines.next().unwrap_or_default();
+        let new_targets = cont_line
+            .split(',')
+            .map(|t| t.trim().to_string())
+            .filter(|t| !t.is_empty());
+        targets.extend(new_targets);
     }
 }
 

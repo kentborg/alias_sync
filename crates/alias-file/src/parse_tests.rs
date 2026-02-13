@@ -359,3 +359,124 @@ fn no_trailing_newline_input() {
         other => panic!("expected Conforming, got {other:?}"),
     }
 }
+
+#[test]
+fn continuation_line_legacy() {
+    let input = "\
+long-list: user1,
+           user2, user3
+";
+    let (af, warnings) = parse(input);
+    assert!(warnings.is_empty());
+    assert_eq!(af.entries.len(), 1);
+    match af.entries.first() {
+        Some(FileEntry::LegacyAlias { alias, targets, .. }) => {
+            assert_eq!(alias, "long-list");
+            assert_eq!(targets, &["user1", "user2", "user3"]);
+        }
+        other => panic!("expected LegacyAlias, got {other:?}"),
+    }
+}
+
+#[test]
+fn multiple_continuation_lines() {
+    let input = "\
+big-list: alice,
+          bob,
+          charlie,
+          dave
+";
+    let (af, warnings) = parse(input);
+    assert!(warnings.is_empty());
+    assert_eq!(af.entries.len(), 1);
+    match af.entries.first() {
+        Some(FileEntry::LegacyAlias { alias, targets, .. }) => {
+            assert_eq!(alias, "big-list");
+            assert_eq!(targets, &["alice", "bob", "charlie", "dave"]);
+        }
+        other => panic!("expected LegacyAlias, got {other:?}"),
+    }
+}
+
+#[test]
+fn tab_continuation() {
+    let input = "tab-list: user1,\n\tuser2, user3\n";
+    let (af, warnings) = parse(input);
+    assert!(warnings.is_empty());
+    match af.entries.first() {
+        Some(FileEntry::LegacyAlias { alias, targets, .. }) => {
+            assert_eq!(alias, "tab-list");
+            assert_eq!(targets, &["user1", "user2", "user3"]);
+        }
+        other => panic!("expected LegacyAlias, got {other:?}"),
+    }
+}
+
+#[test]
+fn continuation_with_metadata() {
+    let input = "\
+# 2026-02-01 \u{2014} Mailing list
+team: alice,
+      bob,
+      charlie
+
+";
+    let (af, warnings) = parse(input);
+    assert!(warnings.is_empty());
+    assert_eq!(af.entries.len(), 1);
+    match af.entries.first() {
+        Some(FileEntry::Conforming(a)) => {
+            assert_eq!(a.alias, "team");
+            assert_eq!(a.description, "Mailing list");
+            assert_eq!(a.targets, &["alice", "bob", "charlie"]);
+        }
+        other => panic!("expected Conforming, got {other:?}"),
+    }
+}
+
+#[test]
+fn continuation_round_trip_normalizes() {
+    let input = "\
+multi: alice,
+       bob,
+       charlie
+";
+    let (af, _) = parse(input);
+    let output = af.serialize();
+    assert!(output.contains("multi: alice, bob, charlie"));
+    assert!(!output.contains("       "));
+}
+
+#[test]
+fn blank_line_stops_continuation() {
+    let input = "\
+first: user1
+
+       not-a-continuation: user2
+";
+    let (af, warnings) = parse(input);
+    assert!(warnings.is_empty());
+    match af.entries.first() {
+        Some(FileEntry::LegacyAlias { alias, targets, .. }) => {
+            assert_eq!(alias, "first");
+            assert_eq!(targets, &["user1"]);
+        }
+        other => panic!("expected LegacyAlias for entry 0, got {other:?}"),
+    }
+}
+
+#[test]
+fn is_continuation_line_true() {
+    assert!(is_continuation_line("  continued"));
+    assert!(is_continuation_line("\tcontinued"));
+    assert!(is_continuation_line("  user1, user2"));
+}
+
+#[test]
+fn is_continuation_line_false() {
+    assert!(!is_continuation_line(""));
+    assert!(!is_continuation_line("   "));
+    assert!(!is_continuation_line("\t  "));
+    assert!(!is_continuation_line("alias: target"));
+    assert!(!is_continuation_line("# comment"));
+}
