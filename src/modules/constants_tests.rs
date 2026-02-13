@@ -10,7 +10,6 @@ fn paths_contain_pkg_name() {
     assert!(VAR_LIB_DIR.contains(PKG_NAME));
     assert!(ALIAS_FILE_PATH.contains(PKG_NAME));
     assert!(CONFIG_DIR.contains(PKG_NAME));
-    assert!(SERVER_PID_PATH.contains(PKG_NAME));
     assert!(SYNC_LOCK_PATH.contains(PKG_NAME));
 }
 

@@ -19,7 +19,6 @@ fn make_valid_temp_fs() -> Result<TempDir> {
     let base = temp_dir.path();
     fs::create_dir_all(base.join("etc/alias_sync"))?;
     fs::create_dir_all(base.join("var/lib/alias_sync"))?;
-    fs::create_dir_all(base.join("var/run"))?;
     fs::write(
         base.join("etc/alias_sync/config.toml"),
         "listen_port = 8001\npeer_address = \"localhost:8002\"\n",
@@ -64,12 +63,6 @@ fn test_accessor_methods() -> Result<()> {
         config
             .alias_file()
             .ends_with("var/lib/alias_sync/auto_aliases")
-    );
-    assert!(
-        config
-            .server_pid_file()
-            .to_string_lossy()
-            .contains("alias_sync.pid")
     );
     assert!(
         config
@@ -170,36 +163,11 @@ fn test_validate_success_temp_fs() -> Result<()> {
 // --- Validation: missing paths ---
 
 #[test]
-fn test_validate_missing_both_var_dirs() -> Result<()> {
-    // Only config dir exists; var/lib and var/run are missing.
+fn test_validate_missing_var_lib() -> Result<()> {
+    // Only config dir exists; var/lib is missing.
     let temp_dir = TempDir::new()?;
     let base = temp_dir.path();
     fs::create_dir_all(base.join("etc/alias_sync"))?;
-    fs::write(
-        base.join("etc/alias_sync/config.toml"),
-        "listen_port = 8001\npeer_address = \"localhost:8002\"\n",
-    )?;
-
-    let config = Config::load(base)?;
-    let errors = config.validate().unwrap_err();
-
-    assert_eq!(errors.len(), 2);
-    let paths: Vec<String> = errors
-        .iter()
-        .map(|e| e.path.display().to_string())
-        .collect();
-    assert!(paths.iter().any(|p| p.contains("var/lib")));
-    assert!(paths.iter().any(|p| p.contains("var/run")));
-    Ok(())
-}
-
-#[test]
-fn test_validate_missing_pid_parent_only() -> Result<()> {
-    // Config dir and var/lib exist, but var/run does not.
-    let temp_dir = TempDir::new()?;
-    let base = temp_dir.path();
-    fs::create_dir_all(base.join("etc/alias_sync"))?;
-    fs::create_dir_all(base.join("var/lib/alias_sync"))?;
     fs::write(
         base.join("etc/alias_sync/config.toml"),
         "listen_port = 8001\npeer_address = \"localhost:8002\"\n",
@@ -209,7 +177,11 @@ fn test_validate_missing_pid_parent_only() -> Result<()> {
     let errors = config.validate().unwrap_err();
 
     assert_eq!(errors.len(), 1);
-    assert!(errors.iter().any(|e| e.message.contains("PID file parent")));
+    assert!(
+        errors
+            .iter()
+            .any(|e| e.path.display().to_string().contains("var/lib"))
+    );
     Ok(())
 }
 
@@ -279,29 +251,5 @@ fn test_validate_non_readable_config_dir() -> Result<()> {
     assert_eq!(errors.len(), 2);
     assert!(errors.iter().any(|e| e.message.contains("not readable")));
     assert!(errors.iter().any(|e| e.message.contains("not accessible")));
-    Ok(())
-}
-
-#[test]
-fn test_validate_non_writable_pid_parent() -> Result<()> {
-    let temp_dir = make_valid_temp_fs()?;
-    let var_run = temp_dir.path().join("var/run");
-
-    fs::set_permissions(&var_run, fs::Permissions::from_mode(0o555))?;
-    let config = Config::load(temp_dir.path())?;
-    let result = config.validate();
-    fs::set_permissions(&var_run, fs::Permissions::from_mode(0o755))?;
-
-    if result.is_ok() {
-        eprintln!("skipping: permission checks ineffective (likely root)");
-        return Ok(());
-    }
-
-    let errors = result.unwrap_err();
-    assert_eq!(errors.len(), 1);
-    assert!(errors.iter().any(|e| {
-        e.message
-            .contains("PID file parent directory is not writable")
-    }));
     Ok(())
 }

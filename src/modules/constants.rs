@@ -24,10 +24,6 @@ pub const ALIAS_FILE_PATH: &str = concat!("/var/lib/", env!("CARGO_PKG_NAME"), "
 /// E.g., `"/etc/alias_sync"` directory
 pub const CONFIG_DIR: &str = concat!("/etc/", env!("CARGO_PKG_NAME"));
 
-/// PID file for the daemon.
-/// E.g., `"/var/run/alias_sync.pid"` file.
-pub(crate) const SERVER_PID_PATH: &str = concat!("/var/run/", env!("CARGO_PKG_NAME"), ".pid");
-
 /// Lock file preventing concurrent sync operations.
 /// E.g., `"/var/lib/alias_sync/sync.lock"` file.
 pub(crate) const SYNC_LOCK_PATH: &str = concat!("/var/lib/", env!("CARGO_PKG_NAME"), "/sync.lock");

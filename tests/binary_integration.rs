@@ -11,7 +11,7 @@
 
 use std::fs;
 use std::io::Write;
-use std::net::TcpListener;
+use std::net::{SocketAddr, TcpListener, TcpStream};
 use std::path::Path;
 use std::process::{Child, Command, Stdio};
 use std::time::{Duration, Instant};
@@ -130,11 +130,9 @@ fn setup_server_filesystem(
 ) {
     let config_dir = base.join("etc/alias_sync");
     let var_lib_dir = base.join("var/lib/alias_sync");
-    let var_run_dir = base.join("var/run");
     let postfix_dir = base.join("etc/postfix");
     fs::create_dir_all(&config_dir).unwrap();
     fs::create_dir_all(&var_lib_dir).unwrap();
-    fs::create_dir_all(&var_run_dir).unwrap();
     fs::create_dir_all(&postfix_dir).unwrap();
 
     // Config.
@@ -161,12 +159,13 @@ fn setup_server_filesystem(
 
 // ── Daemon lifecycle helpers ────────────────────────────────────────
 
-/// Start a daemon process and wait for it to be ready.
+/// Start a daemon process and wait for it to be ready by probing the
+/// listen port.
 ///
 /// Returns the child process handle. Use `DaemonGuard` to ensure
 /// cleanup on test failure.
-fn start_daemon(base: &Path) -> Child {
-    let child = Command::new(bin_path())
+fn start_daemon(base: &Path, port: u16) -> Child {
+    let mut child = Command::new(bin_path())
         .arg("--base-path")
         .arg(base)
         .arg("daemon")
@@ -174,28 +173,42 @@ fn start_daemon(base: &Path) -> Child {
         .spawn()
         .expect("failed to start daemon");
 
-    let pid_file = base.join("var/run/alias_sync.pid");
-
-    // Wait for PID file to appear (up to 5 seconds).
+    // Wait for the daemon to accept connections (up to 5 seconds).
     let start = Instant::now();
-    while !pid_file.exists() && start.elapsed() < Duration::from_secs(5) {
+    let addr: SocketAddr = ([127, 0, 0, 1], port).into();
+    while start.elapsed() < Duration::from_secs(5) {
+        // Check the process hasn't exited.
+        if let Ok(Some(status)) = child.try_wait() {
+            let output = child.wait_with_output().unwrap_or_else(|_| {
+                // Process already exited; build a dummy Output.
+                std::process::Output {
+                    status,
+                    stdout: Vec::new(),
+                    stderr: Vec::new(),
+                }
+            });
+            let stderr = String::from_utf8_lossy(&output.stderr);
+            panic!(
+                "Daemon exited before accepting connections.\n\
+                 Exit status: {status}\nStderr: {stderr}",
+            );
+        }
+        // Try connecting to the listen port.
+        if TcpStream::connect_timeout(&addr, Duration::from_millis(100)).is_ok() {
+            return child;
+        }
         std::thread::sleep(Duration::from_millis(100));
     }
 
-    if !pid_file.exists() {
-        let output = child.wait_with_output().expect("failed to collect output");
-        let stderr = String::from_utf8_lossy(&output.stderr);
-        panic!(
-            "Daemon PID file was not created within 5 seconds.\n\
-             Exit status: {:?}\nStderr: {stderr}",
-            output.status
-        );
-    }
-
-    // Extra delay for listener readiness.
-    std::thread::sleep(Duration::from_millis(200));
-
-    child
+    // Timed out — kill and collect diagnostics.
+    let _ = child.kill();
+    let output = child.wait_with_output().expect("failed to collect output");
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    panic!(
+        "Daemon did not start accepting connections within 5 seconds.\n\
+         Exit status: {:?}\nStderr: {stderr}",
+        output.status
+    );
 }
 
 /// RAII guard that sends SIGTERM to a daemon on drop.
@@ -265,9 +278,7 @@ fn read_mock_log(base: &Path) -> String {
 struct TwoServerFixture {
     dir_a: tempfile::TempDir,
     dir_b: tempfile::TempDir,
-    #[allow(dead_code)]
     port_a: u16,
-    #[allow(dead_code)]
     port_b: u16,
 }
 
@@ -335,11 +346,11 @@ fn debug_build_rejects_default_base_path() {
 
 // ── Daemon lifecycle ────────────────────────────────────────────────
 
-/// Start the daemon, verify PID file creation, send SIGTERM, and verify
-/// clean shutdown with PID file removal.
+/// Start the daemon, verify it accepts connections, send SIGTERM, and
+/// verify clean shutdown.
 #[test]
-fn daemon_lifecycle_pid_and_clean_shutdown() {
-    println!("\n=== daemon_lifecycle_pid_and_clean_shutdown ===");
+fn daemon_lifecycle_and_clean_shutdown() {
+    println!("\n=== daemon_lifecycle_and_clean_shutdown ===");
     let tmp = tempfile::tempdir().expect("failed to create temp dir");
     let base = tmp.path();
     println!("  Tempdir: {}", base.display());
@@ -347,16 +358,17 @@ fn daemon_lifecycle_pid_and_clean_shutdown() {
     // Create required directory structure.
     let config_dir = base.join("etc/alias_sync");
     let var_lib_dir = base.join("var/lib/alias_sync");
-    let var_run_dir = base.join("var/run");
     fs::create_dir_all(&config_dir).unwrap();
     fs::create_dir_all(&var_lib_dir).unwrap();
-    fs::create_dir_all(&var_run_dir).unwrap();
 
-    println!("  Creating config, self-signed cert, empty alias file...");
-    // Write minimal config (port 0 lets the OS pick a free port).
+    let port = find_free_port();
+    println!(
+        "  Creating config (port {}), self-signed cert, empty alias file...",
+        port
+    );
     fs::write(
         config_dir.join("config.toml"),
-        "listen_port = 0\npeer_address = \"localhost:19999\"\n",
+        format!("listen_port = {port}\npeer_address = \"localhost:19999\"\n"),
     )
     .unwrap();
 
@@ -374,50 +386,14 @@ fn daemon_lifecycle_pid_and_clean_shutdown() {
     fs::write(var_lib_dir.join("auto_aliases"), "").unwrap();
 
     println!("  Starting daemon (no peer cert, degraded mode)...");
-    // Start the daemon with stderr piped for diagnostics.
-    let mut child = Command::new(bin_path())
-        .arg("--base-path")
-        .arg(base)
-        .arg("daemon")
-        .stderr(Stdio::piped())
-        .spawn()
-        .expect("failed to start daemon");
-
-    let pid_file = base.join("var/run/alias_sync.pid");
-
-    // Wait for PID file to appear (up to 5 seconds).
-    let start = Instant::now();
-    while !pid_file.exists() && start.elapsed() < Duration::from_secs(5) {
-        std::thread::sleep(Duration::from_millis(100));
-    }
-
-    // If PID file didn't appear, collect diagnostics and fail.
-    if !pid_file.exists() {
-        let output = child.wait_with_output().expect("failed to collect output");
-        let stderr = String::from_utf8_lossy(&output.stderr);
-        panic!(
-            "PID file was not created within 5 seconds.\n\
-             Exit status: {:?}\nStderr: {stderr}",
-            output.status
-        );
-    }
-
-    println!("  PID file appeared");
-    // Verify PID file content matches the child's PID.
-    let pid_str = fs::read_to_string(&pid_file).unwrap();
-    let file_pid: u32 = pid_str
-        .trim()
-        .parse()
-        .expect("PID file should contain a number");
-    assert_eq!(
-        file_pid,
+    let mut child = start_daemon(base, port);
+    println!(
+        "  Daemon running (PID {}), accepting connections on port {}",
         child.id(),
-        "PID file should contain the daemon's PID"
+        port
     );
 
-    println!("  PID file contains {} (matches child PID)", file_pid);
     println!("  Sending SIGTERM for graceful shutdown...");
-    // Send SIGTERM for graceful shutdown.
     // SAFETY: child.id() is a valid PID of a process we own.
     unsafe {
         libc::kill(child.id() as libc::pid_t, libc::SIGTERM);
@@ -433,12 +409,6 @@ fn daemon_lifecycle_pid_and_clean_shutdown() {
     );
 
     println!("  Daemon exited with status: {status}");
-    // PID file should be cleaned up.
-    assert!(
-        !pid_file.exists(),
-        "PID file should be removed after clean shutdown"
-    );
-    println!("  PID file cleaned up");
     println!("  PASSED");
 }
 
@@ -578,7 +548,7 @@ fn status_with_running_daemon() {
         fixture.port_a, fixture.port_b
     );
     println!("  Starting daemon on server A (port {})...", fixture.port_a);
-    let _guard = DaemonGuard::new(start_daemon(fixture.base_a()));
+    let _guard = DaemonGuard::new(start_daemon(fixture.base_a(), fixture.port_a));
     println!("  Daemon A running");
 
     println!("  Running 'status' from server B (peers with A)...");
@@ -624,7 +594,7 @@ fn new_alias_full_sync() {
         fixture.port_a, fixture.port_b
     );
     println!("  Starting daemon on server A (port {})...", fixture.port_a);
-    let _guard = DaemonGuard::new(start_daemon(fixture.base_a()));
+    let _guard = DaemonGuard::new(start_daemon(fixture.base_a(), fixture.port_a));
     println!("  Daemon A running");
 
     // Show alias files before.
@@ -734,7 +704,7 @@ fn new_alias_conflict_detection() {
         fixture.port_a, fixture.port_b
     );
     println!("  Starting daemon on server A (port {})...", fixture.port_a);
-    let _guard = DaemonGuard::new(start_daemon(fixture.base_a()));
+    let _guard = DaemonGuard::new(start_daemon(fixture.base_a(), fixture.port_a));
     println!("  Daemon A running");
 
     println!("  Creating first alias 'conflictalias' -> 'user@example.com'...");
@@ -918,7 +888,7 @@ fn pipe_subcommand_full_email_sync() {
         fixture.port_a, fixture.port_b
     );
     println!("  Starting daemon on server A (port {})...", fixture.port_a);
-    let _guard = DaemonGuard::new(start_daemon(fixture.base_a()));
+    let _guard = DaemonGuard::new(start_daemon(fixture.base_a(), fixture.port_a));
     println!("  Daemon A running");
 
     println!(
@@ -1105,7 +1075,7 @@ fn pipe_sasl_user_mismatch_rejected() {
         fixture.port_a, fixture.port_b
     );
     println!("  Starting daemon on server A (port {})...", fixture.port_a);
-    let _guard = DaemonGuard::new(start_daemon(fixture.base_a()));
+    let _guard = DaemonGuard::new(start_daemon(fixture.base_a(), fixture.port_a));
     println!("  Daemon A running");
 
     println!("  Composing RFC 5322 e-mail (Subject: mismatchalias, Body: 'Test description')...");

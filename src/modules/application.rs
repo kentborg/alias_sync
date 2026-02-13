@@ -910,12 +910,7 @@ pub fn handle_status(config: &Config) -> Result<bool> {
 
 /// Handle the `daemon` subcommand.
 pub fn handle_daemon(config: &Config) -> Result<()> {
-    // Write PID file.
-    let pid_file = config.server_pid_file();
-    fs::write(&pid_file, format!("{}", std::process::id()))
-        .with_context(|| format!("failed to write PID file {}", pid_file.display()))?;
-
-    log::info!("starting daemon, PID file {}", pid_file.display());
+    log::info!("starting daemon (PID {})", std::process::id());
 
     // Load initial TLS state.
     let tls_state = Arc::new(RwLock::new(load_tls_state(config)?));
@@ -1026,11 +1021,6 @@ pub fn handle_daemon(config: &Config) -> Result<()> {
     }
     if certwatch_handle.join().is_err() {
         log::error!("cert-watch thread join failed");
-    }
-
-    // Remove PID file.
-    if let Err(e) = fs::remove_file(&pid_file) {
-        log::warn!("failed to remove PID file: {e}");
     }
 
     log::info!("daemon shut down cleanly");

@@ -6,7 +6,7 @@ use std::path::{Path, PathBuf};
 use anyhow::{Context, Result};
 use serde::Deserialize;
 
-use super::constants::{ALIAS_FILE_PATH, CONFIG_DIR, SERVER_PID_PATH, SYNC_LOCK_PATH, VAR_LIB_DIR};
+use super::constants::{ALIAS_FILE_PATH, CONFIG_DIR, SYNC_LOCK_PATH, VAR_LIB_DIR};
 
 /// Resolve a path constant relative to a base path.
 ///
@@ -101,11 +101,6 @@ impl Config {
         self.resolve_path(ALIAS_FILE_PATH)
     }
 
-    /// Returns the resolved server PID file path.
-    pub fn server_pid_file(&self) -> PathBuf {
-        self.resolve_path(SERVER_PID_PATH)
-    }
-
     /// Returns the resolved sync lock file path.
     pub fn sync_lock_file(&self) -> PathBuf {
         self.resolve_path(SYNC_LOCK_PATH)
@@ -172,36 +167,6 @@ impl Config {
                         path: var_lib_dir,
                         message: "Directory is not writable".to_string(),
                     });
-                }
-            }
-        }
-
-        // Parent directory of PID file must exist and be writable.
-        let pid_file = self.server_pid_file();
-        if let Some(parent) = pid_file.parent() {
-            let parent_buf = parent.to_path_buf();
-            if !parent.exists() {
-                errors.push(ConfigError {
-                    path: parent_buf,
-                    message: "PID file parent directory does not exist".to_string(),
-                });
-            } else if !parent.is_dir() {
-                errors.push(ConfigError {
-                    path: parent_buf,
-                    message: "PID file parent path is not a directory".to_string(),
-                });
-            } else {
-                let test_file = parent.join(".write_test");
-                match fs::write(&test_file, b"test") {
-                    Ok(()) => {
-                        let _ = fs::remove_file(&test_file);
-                    }
-                    Err(_) => {
-                        errors.push(ConfigError {
-                            path: parent_buf,
-                            message: "PID file parent directory is not writable".to_string(),
-                        });
-                    }
                 }
             }
         }

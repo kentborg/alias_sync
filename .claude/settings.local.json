@@ -23,7 +23,8 @@
       "WebSearch",
       "Bash(rustup doc:*)",
       "Bash(cargo test:*)",
-      "Bash(fuser:*)"
+      "Bash(fuser:*)",
+      "Bash(cargo build:*)"
     ]
   }
 }
