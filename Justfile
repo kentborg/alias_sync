@@ -145,7 +145,7 @@ test-dpkg: build-deb
 
 # Run dual-daemon .deb lifecycle test
 test-dual: build-deb
-    cargo test --test binary_integration dual_daemon_deb_lifecycle -- --nocapture --ignored
+    cargo test --test binary_integration dual_daemon_deb_lifecycle -- --nocapture --ignored --exact
 
 # Run dual-daemon arm64 .deb lifecycle test (requires qemu-user-static)
 test-dual-arm64: deb-arm64
@@ -252,7 +252,7 @@ new-example NAME:
 # === CI/CD SIMULATION ===
 
 # Run all CI checks locally
-ci: fmt-check lint lint-release build-release test test-deb test-dpkg test-dual doc-check
+ci: fmt-check lint lint-release build-deb test test-deb test-dpkg test-dual doc-check
     @echo "All CI checks passed!"
 
 # Pre-commit hook simulation
