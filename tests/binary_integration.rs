@@ -2549,8 +2549,5 @@ fn arm64_dual_daemon_deb_lifecycle() {
     }
     println!("  arm64 binary runs via qemu — binfmt_misc working");
 
-    dual_daemon_lifecycle_impl(
-        arm64_bin,
-        Path::new("target/debian"),
-    );
+    dual_daemon_lifecycle_impl(arm64_bin, Path::new("target/debian"));
 }
