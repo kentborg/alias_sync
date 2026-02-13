@@ -60,8 +60,28 @@ install and first real execution. This includes:
   servers, 3,000 miles apart, works
 
 This is an unusual ambition for a non-trivial program (~15,000 lines
-of Rust across 4 workspace crates). Whether it succeeds remains to
-be seen.
+of Rust across 4 workspace crates).
+
+### How It Went
+
+The first production install failed. The `.deb` package installed
+without error, but the postinst script never ran -- no directories
+created, no config, no certificates. The cause: the Rust `tar`
+crate's `set_path("./postinst")` silently strips the `./` prefix,
+but dpkg requires it to recognize maintainer scripts. The test
+suite didn't catch it because (a) the tar crate also strips `./`
+on read, so round-trip checks passed, (b) the test normalized
+paths before asserting, masking the difference, and (c) `fakeroot
+dpkg --root` with `--force-*` flags is more lenient than production
+dpkg. Three layers of tests, three ways to miss the same bug.
+
+The fix was two lines: write the path bytes directly into the tar
+header, bypassing the crate's normalization. The test fix was to
+assert on raw header bytes instead of the crate's accessor. See
+`docs/development/postmortem-tar-prefix.md` for the full analysis.
+
+So the stunt failed on the first attempt. Whether the second
+attempt succeeds remains to be seen.
 
 ## Architecture
 
