@@ -133,12 +133,12 @@ configuration to the installer.
 On server-a:
 
     sudo env LISTEN_PORT=8001 PEER_ADDRESS=server-b.example:8001 \
-        dpkg -i alias-sync_1.0.0_arm64.deb
+        dpkg -i alias-sync_1.0.0-1_arm64.deb
 
 On server-b:
 
     sudo env LISTEN_PORT=8001 PEER_ADDRESS=server-a.example:8001 \
-        dpkg -i alias-sync_1.0.0_arm64.deb
+        dpkg -i alias-sync_1.0.0-1_arm64.deb
 
 (The `env` is needed because `sudo` strips environment variables
 by default.)
