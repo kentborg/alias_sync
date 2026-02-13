@@ -24,7 +24,14 @@
       "Bash(rustup doc:*)",
       "Bash(cargo test:*)",
       "Bash(fuser:*)",
-      "Bash(cargo build:*)"
+      "Bash(cargo build:*)",
+      "Bash(fakeroot:*)",
+      "Bash(__NEW_LINE_98d4f6302065f409__ ls -la /home/kentborg/programming/alias_sync_claude/packaging/)",
+      "Bash(__NEW_LINE_f8af26ee2d63f595__ ls -la /home/kentborg/programming/alias_sync_claude/packaging/scripts/)",
+      "Bash(ar p:*)",
+      "Bash(xz:*)",
+      "Bash(tar:*)",
+      "Bash(./postinst:*)"
     ]
   }
 }
