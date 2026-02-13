@@ -45,7 +45,6 @@ Note: `base_path` is NOT in the config file (chicken-and-egg problem).
   - `config_dir() -> PathBuf` (CONFIG_DIR)
   - `var_lib_dir() -> PathBuf` (VAR_LIB_DIR)
   - `alias_file() -> PathBuf` (ALIAS_FILE_PATH)
-  - `server_pid_file() -> PathBuf` (SERVER_PID_PATH)
   - `sync_lock_file() -> PathBuf` (SYNC_LOCK_PATH)
 
 - `validate(&self) -> Result<(), Vec<ConfigError>>` - Checks all
@@ -94,11 +93,10 @@ This check is compiled out entirely in release builds, which default to
 
 ## 5. Path Resolution Examples
 
-| Constant                                           | base_path = `/`                  | base_path = `./data/debug_filesystems/server-a`                   |
-|----------------------------------------------------|----------------------------------|-------------------------------------------------------------------|
-| CONFIG_DIR (`/etc/alias_sync`)                     | `/etc/alias_sync`                | `./data/debug_filesystems/server-a/etc/alias_sync`                |
-| VAR_LIB_DIR (`/var/lib/alias_sync`)                | `/var/lib/alias_sync`            | `./data/debug_filesystems/server-a/var/lib/alias_sync`            |
-| SERVER_PID_PATH (`/var/run/alias_sync_server.pid`) | `/var/run/alias_sync_server.pid` | `./data/debug_filesystems/server-a/var/run/alias_sync_server.pid` |
+| Constant                            | base_path = `/`          | base_path = `./data/debug_filesystems/server-a`            |
+|-------------------------------------|--------------------------|-------------------------------------------------------------|
+| CONFIG_DIR (`/etc/alias_sync`)      | `/etc/alias_sync`        | `./data/debug_filesystems/server-a/etc/alias_sync`         |
+| VAR_LIB_DIR (`/var/lib/alias_sync`) | `/var/lib/alias_sync`    | `./data/debug_filesystems/server-a/var/lib/alias_sync`     |
 
 ## 6. Validation
 
@@ -110,7 +108,6 @@ This check is compiled out entirely in release builds, which default to
 | CONFIG_DIR          | Exists, readable                                                    |
 | mTLS key files      | Exist, readable (future - when mTLS is implemented)                 |
 | VAR_LIB_DIR         | Exists, writable                                                    |
-| Parent of PID files | Exists, writable                                                    |
 
 The program does not create its own directories or config files;
 that is an installation concern. Startup validates and reports all
@@ -123,15 +120,13 @@ Debug filesystems are committed to git under `data/debug_filesystems/`:
 ./data/debug_filesystems/server-a/
 ├── etc/alias_sync/
 │   └── config.toml      # listen_port=8001, peer_address="localhost:8002"
-├── var/lib/alias_sync/
-│   └── auto_aliases     # created on first write
-└── var/run/             # PID files created at runtime
+└── var/lib/alias_sync/
+    └── auto_aliases     # created on first write
 
 ./data/debug_filesystems/server-b/
 ├── etc/alias_sync/
 │   └── config.toml      # listen_port=8002, peer_address="localhost:8001"
-├── var/lib/alias_sync/
-└── var/run/
+└── var/lib/alias_sync/
 ```
 
 **Running two test instances:**

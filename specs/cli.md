@@ -140,13 +140,12 @@ comes from the config file.
 Behavior:
 
 1. Load configuration
-2. Write PID file
-3. Start listening for inbound sync connections
-4. Monitor transaction files for crash recovery (see
+2. Start listening for inbound sync connections
+3. Monitor transaction files for crash recovery (see
    application.md)
-5. Monitor certificate files for live reloading (see
+4. Monitor certificate files for live reloading (see
    mtls-certificates.md "Live Certificate Reloading")
-6. Run until terminated by signal
+5. Run until terminated by signal
 
 
 ### setup

@@ -425,13 +425,12 @@ mtls-certificates.md for the full reload rules.
 
 1. Load configuration
 2. Initialize logging (syslog, mail facility)
-3. Write PID file
-4. Load certificates, build initial TLS configuration (or enter
+3. Load certificates, build initial TLS configuration (or enter
    degraded mode)
-5. Start cert-watch thread
-6. Start recovery thread
-7. Start listener thread
-8. Wait for shutdown signal
+4. Start cert-watch thread
+5. Start recovery thread
+6. Start listener thread
+7. Wait for shutdown signal
 
 
 ### Signal Handling

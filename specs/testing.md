@@ -275,14 +275,8 @@ pointing to a temporary directory. Mock commands are on PATH.
 - With config missing: reports error.
 
 **Daemon lifecycle:**
-- Daemon creates PID file on startup, removes it on clean
-  shutdown.
-- Starting a second daemon while one is running -> fails
-  (PID file conflict).
 - SIGTERM -> graceful shutdown (finish any in-progress
   transaction, then exit).
-- Stale PID file from a dead process -> daemon starts
-  successfully (detects PID is not alive).
 
 ### Two-instance tests
 
@@ -509,6 +503,9 @@ impl Drop for TestDaemon {
 }
 ```
 
+The daemon's PID is tracked by systemd natively via Type=simple;
+the program does not manage its own PID file.
+
 **Running test actions:** Once both daemons are ready, the
 harness runs pipe or CLI subcommands against them by spawning
 short-lived processes with the appropriate `--base-path`. These
@@ -543,7 +540,7 @@ This is worth stating explicitly:
 | Unit (sync protocol) | In-memory   | Fast   | Yes           | Protocol logic, lock behavior,     |
 |                      |             |        |               | state transitions, crash recovery  |
 | Integration (two     | Real mTLS   | Slower | Mostly        | Real binary, real TLS, real        |
-| instance)            | over TCP    |        |               | processes, real PID files           |
+| instance)            | over TCP    |        |               | processes, real filesystem          |
 
 Both layers are necessary. The unit tests catch protocol bugs
 quickly and deterministically. The integration tests catch
