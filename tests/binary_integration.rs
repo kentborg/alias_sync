@@ -2531,7 +2531,7 @@ fn arm64_dual_daemon_deb_lifecycle() {
     println!("\n=== arm64_dual_daemon_deb_lifecycle ===");
     println!("  This test uses arm64 cross-compiled binaries via qemu-user-static.\n");
 
-    let arm64_bin = "target/aarch64-unknown-linux-gnu/release/alias_sync";
+    let arm64_bin = "target/aarch64-unknown-linux-musl/release/alias_sync";
 
     // Verify the arm64 binary exists.
     if !Path::new(arm64_bin).exists() {

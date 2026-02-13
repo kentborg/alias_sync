@@ -24,7 +24,7 @@ exitcode = "1.1.2"
 
 [package]
 name = "alias_sync"
-version = "1.0.1"
+version = "1.0.2"
 edition = "2024"
 description = "Make creating e-mail aliases across dual mail servers easier."
 license = "MIT"

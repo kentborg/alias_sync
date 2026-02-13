@@ -86,12 +86,12 @@ build-native:
 
 # Cross-compile for arm64 (Raspberry Pi 4)
 build-arm64:
-    cargo build --release --target aarch64-unknown-linux-gnu
+    cargo build --release --target aarch64-unknown-linux-musl
 
 # Build .deb package for arm64 (also builds host inject_deb_scripts)
 deb-arm64: build-arm64 build-release
-    cargo deb --no-build --target aarch64-unknown-linux-gnu
-    ./target/release/inject_deb_scripts target/debian target/aarch64-unknown-linux-gnu/release/maintainer_scripts
+    cargo deb --no-build --target aarch64-unknown-linux-musl
+    ./target/release/inject_deb_scripts target/debian target/aarch64-unknown-linux-musl/release/maintainer_scripts
 
 # Build .deb package for host architecture.
 # cargo-deb cannot handle binary maintainer scripts (it requires UTF-8),

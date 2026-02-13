@@ -80,8 +80,17 @@ header, bypassing the crate's normalization. The test fix was to
 assert on raw header bytes instead of the crate's accessor. See
 `docs/development/postmortem-tar-prefix.md` for the full analysis.
 
-So the stunt failed on the first attempt. Whether the second
-attempt succeeds remains to be seen.
+The second attempt failed too. The binary ran on the build
+machine's qemu-user-static (which shares the host's libraries) but
+not on the actual Raspberry Pi: glibc 2.39 from the build machine
+(Debian trixie) vs glibc 2.36 on the target (Debian bookworm).
+The fix was switching from `aarch64-unknown-linux-gnu` to
+`aarch64-unknown-linux-musl` for fully static binaries with no
+glibc dependency. See
+`docs/development/postmortem-glibc-mismatch.md`.
+
+So the stunt failed twice. Whether the third attempt succeeds
+remains to be seen.
 
 ## Architecture
 

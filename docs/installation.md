@@ -15,7 +15,7 @@ a pair of mail servers.
 For cross-compiling to arm64 (e.g., Raspberry Pi):
 
 - `gcc-aarch64-linux-gnu` (apt package, provides the cross-linker)
-- `rustup target add aarch64-unknown-linux-gnu`
+- `rustup target add aarch64-unknown-linux-musl`
 
 For running the cross-architecture tests on the build machine:
 
@@ -36,7 +36,7 @@ For arm64 (cross-compile):
 
 Both produce the `.deb` in `target/debian/`. For example:
 
-    target/debian/alias-sync_1.0.1-1_arm64.deb
+    target/debian/alias-sync_1.0.2-1_arm64.deb
 
 The build compiles the main binary, the maintainer scripts binary,
 and a tool that injects the compiled maintainer scripts into the
@@ -70,7 +70,7 @@ Perform all steps on both servers unless noted otherwise.
 
 - Postfix running and handling mail for the relevant domains
 - SASL authentication configured on submission ports (465/587)
-- A `.deb` package file (e.g., `alias-sync_1.0.1-1_arm64.deb`)
+- A `.deb` package file (e.g., `alias-sync_1.0.2-1_arm64.deb`)
 
 
 ### Step 1: Choose Port Numbers and Addresses
@@ -133,12 +133,12 @@ configuration to the installer.
 On server-a:
 
     sudo env LISTEN_PORT=8001 PEER_ADDRESS=server-b.example:8001 \
-        dpkg -i alias-sync_1.0.1-1_arm64.deb
+        dpkg -i alias-sync_1.0.2-1_arm64.deb
 
 On server-b:
 
     sudo env LISTEN_PORT=8001 PEER_ADDRESS=server-a.example:8001 \
-        dpkg -i alias-sync_1.0.1-1_arm64.deb
+        dpkg -i alias-sync_1.0.2-1_arm64.deb
 
 (The `env` is needed because `sudo` strips environment variables
 by default.)
