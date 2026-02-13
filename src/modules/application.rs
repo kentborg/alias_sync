@@ -17,6 +17,7 @@ use std::time::{Duration, Instant};
 use anyhow::{Context, Result, bail};
 use serde::{Deserialize, Serialize};
 use thiserror::Error;
+use uuid::Uuid;
 
 use alias_file::{AliasEntry, validate_alias_name};
 use communications::{CertMaterial, PeerListener, PeerTransport, Timeouts, TlsState};
@@ -177,6 +178,17 @@ impl TransactionStore<String, String> for FileTransactionStore {
         let current = self
             .find_file(id)?
             .ok_or_else(|| format!("transaction {id} not found"))?;
+
+        // Load the record, update state to Sent, write it back.
+        let json = fs::read_to_string(&current)
+            .map_err(|e| format!("failed to read {}: {e}", current.display()))?;
+        let mut record: TransactionRecord<String, String> =
+            serde_json::from_str(&json).map_err(|e| format!("failed to parse transaction: {e}"))?;
+        record.state = sync_protocol::TransactionState::Sent;
+        let updated_json = serde_json::to_string(&record)
+            .map_err(|e| format!("failed to serialize transaction: {e}"))?;
+
+        // Rename file from staged.* to sent.*.
         let name = current
             .file_name()
             .ok_or("no filename")?
@@ -184,8 +196,14 @@ impl TransactionStore<String, String> for FileTransactionStore {
             .to_string();
         let new_name = name.replacen("staged.", "sent.", 1);
         let new_path = self.dir.join(new_name);
-        fs::rename(&current, &new_path)
-            .map_err(|e| format!("failed to rename {}: {e}", current.display()))?;
+
+        // Write updated JSON to new path.
+        fs::write(&new_path, updated_json)
+            .map_err(|e| format!("failed to write {}: {e}", new_path.display()))?;
+        // Delete old file.
+        fs::remove_file(&current)
+            .map_err(|e| format!("failed to remove {}: {e}", current.display()))?;
+
         Ok(())
     }
 
@@ -296,16 +314,24 @@ impl SyncLock for FileSyncLock {
 /// The sync-protocol's SyncRequest/SyncResponse are internal types;
 /// the wire format adds a `type` tag for dispatch so the listener
 /// can distinguish sync requests from status requests.
+///
+/// The `transaction_id` field on sync requests/responses enables log
+/// correlation across the two servers for troubleshooting.
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(tag = "type")]
 pub enum WireMessage {
     #[serde(rename = "sync_request")]
     SyncRequest {
+        transaction_id: String,
+        timestamp: String,
         expected_fingerprint: String,
         new_content: String,
     },
     #[serde(rename = "sync_response")]
-    SyncResponse { result: SyncResult },
+    SyncResponse {
+        transaction_id: String,
+        result: SyncResult,
+    },
     #[serde(rename = "status_request")]
     StatusRequest,
     #[serde(rename = "status_response")]
@@ -331,9 +357,30 @@ pub enum SyncResult {
     Error { message: String },
 }
 
+/// Generate a new transaction ID (UUID v4).
+fn new_transaction_id() -> String {
+    Uuid::new_v4().to_string()
+}
+
+/// Get current timestamp in RFC 3339 format.
+fn now_rfc3339() -> String {
+    chrono::Utc::now().to_rfc3339()
+}
+
 /// Convert a sync-protocol SyncRequest into a WireMessage.
+///
+/// Generates a new transaction_id and timestamp for correlation.
 fn sync_request_to_wire(req: &SyncRequest<String, String>) -> WireMessage {
+    let transaction_id = new_transaction_id();
+    let timestamp = now_rfc3339();
+    log::info!(
+        "initiating sync transaction {}, fingerprint {}",
+        transaction_id,
+        &req.expected_fingerprint[..std::cmp::min(8, req.expected_fingerprint.len())]
+    );
     WireMessage::SyncRequest {
+        transaction_id,
+        timestamp,
         expected_fingerprint: req.expected_fingerprint.clone(),
         new_content: req.new_content.clone(),
     }
@@ -411,9 +458,19 @@ impl Transport for AppTransport<'_> {
         let wire_resp: WireMessage = serde_json::from_slice(&response_bytes)
             .map_err(|e| format!("failed to decode wire response: {e}"))?;
 
-        // Extract SyncResponse.
+        // Extract SyncResponse and log transaction_id.
         let sync_resp = match wire_resp {
-            WireMessage::SyncResponse { result } => result_to_sync_response(&result),
+            WireMessage::SyncResponse {
+                transaction_id,
+                result,
+            } => {
+                log::info!(
+                    "received sync response for transaction {}: {:?}",
+                    transaction_id,
+                    result
+                );
+                result_to_sync_response(&result)
+            }
             other => {
                 return Err(format!("expected sync_response, got {:?}", other).into());
             }
@@ -480,6 +537,10 @@ fn load_tls_state(config: &Config) -> Result<TlsState> {
                 .with_context(|| format!("failed to read {}", peer_path.display()))?,
         )
     } else {
+        log::warn!(
+            "peer certificate not found at {}; starting in degraded mode",
+            peer_path.display()
+        );
         None
     };
 
@@ -553,60 +614,39 @@ fn sync_with_retries(
     transport: &AppTransport<'_>,
     prepare: impl FnOnce(&String) -> Result<String, BoxError>,
 ) -> Result<SyncOutcome, SyncError> {
-    // The prepare callback can only be called once (FnOnce), so we must
-    // handle retries differently. On the first attempt we use the real
-    // prepare callback. If transport fails, subsequent retries replay
-    // the prepared content from the transaction file (engine.recover handles this).
-    //
-    // Actually, initiate() acquires the lock and calls prepare inside.
-    // If transport fails, the transaction file is left for recovery.
-    // So on transport failure we just retry engine.initiate with a fresh prepare
-    // that re-reads the file (because the lock was released).
-    //
-    // But we can't do that with FnOnce — the caller's closure is consumed.
-    // Solution: on first attempt, use the real prepare. On retry, it's
-    // a transport error so the txn file exists — we don't need prepare.
-    // We call engine.recover() instead.
-
     let result = engine.initiate(transport, prepare);
 
-    match &result {
-        Ok(_) => return result,
-        Err(SyncError::Transport(_)) => {
-            // Transaction file was left. Retry via recover.
-        }
-        Err(_) => return result,
-    }
+    match result {
+        Ok(outcome) => Ok(outcome),
+        Err(SyncError::TransportAfterSend { txn_id, source }) => {
+            // Transport failed after send. Retry with the txn_id.
+            log::warn!("initial sync transport error: {source}; retrying transaction {txn_id}");
 
-    // Retry loop: the transaction file exists (marked sent).
-    // We try to recover it by re-sending.
-    let mut last_err = result.err();
-    for attempt in 1..SYNC_CONNECT_ATTEMPTS {
-        log::info!("sync retry attempt {attempt}/{SYNC_CONNECT_ATTEMPTS}");
-        thread::sleep(SYNC_RETRY_DELAY);
+            let mut last_err: SyncError = SyncError::Transport(source);
+            for attempt in 1..SYNC_CONNECT_ATTEMPTS {
+                log::info!("sync retry attempt {attempt}/{SYNC_CONNECT_ATTEMPTS}");
+                thread::sleep(SYNC_RETRY_DELAY);
 
-        match engine.recover(transport) {
-            Ok(actions) => {
-                // Recovery succeeded. Check if it actually resent something.
-                if actions
-                    .iter()
-                    .any(|a| matches!(a, sync_protocol::RecoveryAction::Resent(_)))
-                {
-                    return Ok(SyncOutcome::Committed);
+                match engine.retry_transaction(transport, &txn_id) {
+                    Ok(outcome) => return Ok(outcome),
+                    Err(SyncError::Transport(e)) => {
+                        log::warn!("retry {attempt} transport error: {e}");
+                        last_err = SyncError::Transport(e);
+                    }
+                    Err(e) => {
+                        // Non-transport error (mismatch, etc.) — give up.
+                        let _ = engine.abandon_transaction(&txn_id);
+                        return Err(e);
+                    }
                 }
-                // If only DeletedStale, the transaction was staged-only (shouldn't happen
-                // after initiate transport failure, but handle gracefully).
-                return Ok(SyncOutcome::Committed);
             }
-            Err(SyncError::Transport(e)) => {
-                log::warn!("retry {attempt} transport error: {e}");
-                last_err = Some(SyncError::Transport(e));
-            }
-            Err(e) => return Err(e),
-        }
-    }
 
-    Err(last_err.unwrap_or_else(|| SyncError::Transport("retries exhausted".into())))
+            // All retries exhausted. Clean up the transaction file.
+            let _ = engine.abandon_transaction(&txn_id);
+            Err(last_err)
+        }
+        Err(e) => Err(e),
+    }
 }
 
 // ── Subcommand handlers ─────────────────────────────────────────────
@@ -1037,6 +1077,7 @@ fn handle_inbound_message(
         Err(e) => {
             log::error!("failed to deserialize inbound message: {e}");
             let error_resp = WireMessage::SyncResponse {
+                transaction_id: "unknown".to_string(),
                 result: SyncResult::Error {
                     message: format!("deserialization error: {e}"),
                 },
@@ -1047,13 +1088,23 @@ fn handle_inbound_message(
 
     match wire_msg {
         WireMessage::SyncRequest {
+            transaction_id,
+            timestamp,
             expected_fingerprint,
             new_content,
         } => {
+            log::info!(
+                "received sync request, transaction {} at {}",
+                transaction_id,
+                timestamp
+            );
             let sync_req = wire_to_sync_request(expected_fingerprint, new_content);
             let sync_resp = engine.handle_request(&sync_req);
+            let result = sync_response_to_result(&sync_resp);
+            log::info!("responding to transaction {}: {:?}", transaction_id, result);
             let wire_resp = WireMessage::SyncResponse {
-                result: sync_response_to_result(&sync_resp),
+                transaction_id,
+                result,
             };
             serde_json::to_vec(&wire_resp).unwrap_or_default()
         }
@@ -1064,6 +1115,7 @@ fn handle_inbound_message(
         other => {
             log::warn!("unexpected inbound message type: {:?}", other);
             let error_resp = WireMessage::SyncResponse {
+                transaction_id: "unknown".to_string(),
                 result: SyncResult::Error {
                     message: "unexpected message type".to_string(),
                 },
@@ -1088,6 +1140,7 @@ fn build_status_response(alias_file_path: &Path) -> WireMessage {
         Err(e) => {
             log::error!("failed to read alias file for status: {e}");
             WireMessage::SyncResponse {
+                transaction_id: "unknown".to_string(),
                 result: SyncResult::Error {
                     message: format!("failed to read alias file: {e}"),
                 },

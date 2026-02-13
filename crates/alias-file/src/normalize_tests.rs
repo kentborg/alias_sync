@@ -65,10 +65,7 @@ fn sort_empty() {
 #[test]
 fn format_single_target() {
     let targets = vec!["jdoe".into()];
-    assert_eq!(
-        format_alias_line("my-alias", &targets),
-        "my-alias: jdoe"
-    );
+    assert_eq!(format_alias_line("my-alias", &targets), "my-alias: jdoe");
 }
 
 #[test]

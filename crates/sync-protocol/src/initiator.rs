@@ -117,8 +117,12 @@ impl<S: SyncStorage, J: TransactionStore<S::Data, S::Fingerprint>, L: SyncLock>
                 let _ = self.txn_store.delete(&txn_id);
                 Err(SyncError::PeerError(msg))
             }
+            Err(SyncError::Transport(source)) => {
+                // Transport error after marked sent: return the txn_id so caller can retry.
+                Err(SyncError::TransportAfterSend { txn_id, source })
+            }
             Err(e) => {
-                // Transport error after marked sent: LEAVE file for crash recovery.
+                // Other codec/unexpected errors: leave file for crash recovery.
                 Err(e)
             }
         }

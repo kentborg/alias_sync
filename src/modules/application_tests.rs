@@ -8,6 +8,8 @@ use sync_protocol::TransactionState;
 #[test]
 fn wire_message_sync_request_round_trip() {
     let msg = WireMessage::SyncRequest {
+        transaction_id: "tx-123".to_string(),
+        timestamp: "2026-01-15T12:00:00Z".to_string(),
         expected_fingerprint: "abc123".to_string(),
         new_content: "file content".to_string(),
     };
@@ -15,17 +17,21 @@ fn wire_message_sync_request_round_trip() {
     let decoded: WireMessage = serde_json::from_str(&json).unwrap();
     assert_eq!(msg, decoded);
     assert!(json.contains("\"type\":\"sync_request\""));
+    assert!(json.contains("\"transaction_id\":\"tx-123\""));
+    assert!(json.contains("\"timestamp\":\"2026-01-15T12:00:00Z\""));
 }
 
 #[test]
 fn wire_message_sync_response_round_trip() {
     let msg = WireMessage::SyncResponse {
+        transaction_id: "tx-456".to_string(),
         result: SyncResult::Committed,
     };
     let json = serde_json::to_string(&msg).unwrap();
     let decoded: WireMessage = serde_json::from_str(&json).unwrap();
     assert_eq!(msg, decoded);
     assert!(json.contains("\"type\":\"sync_response\""));
+    assert!(json.contains("\"transaction_id\":\"tx-456\""));
 }
 
 #[test]
@@ -62,6 +68,7 @@ fn sync_result_all_variants() {
     ];
     for variant in variants {
         let msg = WireMessage::SyncResponse {
+            transaction_id: "tx-test".to_string(),
             result: variant.clone(),
         };
         let json = serde_json::to_string(&msg).unwrap();
@@ -79,9 +86,13 @@ fn conversion_sync_request_round_trip() {
     let wire = sync_request_to_wire(&sync_req);
     match wire {
         WireMessage::SyncRequest {
+            transaction_id,
+            timestamp,
             expected_fingerprint,
             new_content,
         } => {
+            assert!(!transaction_id.is_empty());
+            assert!(!timestamp.is_empty());
             let back = wire_to_sync_request(expected_fingerprint, new_content);
             assert_eq!(sync_req, back);
         }
@@ -292,8 +303,10 @@ fn handle_inbound_invalid_json() {
     let resp: WireMessage = serde_json::from_slice(&resp_bytes).unwrap();
     match resp {
         WireMessage::SyncResponse {
+            transaction_id,
             result: SyncResult::Error { message },
         } => {
+            assert_eq!(transaction_id, "unknown");
             assert!(message.contains("deserialization error"));
         }
         other => panic!("expected Error response, got: {:?}", other),
@@ -340,8 +353,10 @@ fn build_status_response_missing_file() {
     let resp = build_status_response(&alias_path);
     match resp {
         WireMessage::SyncResponse {
+            transaction_id,
             result: SyncResult::Error { message },
         } => {
+            assert_eq!(transaction_id, "unknown");
             assert!(message.contains("failed to read alias file"));
         }
         other => panic!("expected Error, got: {:?}", other),

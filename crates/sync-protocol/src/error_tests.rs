@@ -12,6 +12,14 @@ fn display_messages() {
     );
     let transport_err = SyncError::Transport("connection refused".into());
     assert!(transport_err.to_string().contains("connection refused"));
+
+    let transport_after_send = SyncError::TransportAfterSend {
+        txn_id: "test-txn-123".to_string(),
+        source: "connection reset".into(),
+    };
+    let msg = transport_after_send.to_string();
+    assert!(msg.contains("test-txn-123"));
+    assert!(msg.contains("connection reset"));
 }
 
 #[test]

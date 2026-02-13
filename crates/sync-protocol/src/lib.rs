@@ -9,6 +9,7 @@ pub mod error;
 mod initiator;
 mod recovery;
 mod responder;
+mod retry;
 pub mod traits;
 pub mod types;
 

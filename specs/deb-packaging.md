@@ -357,8 +357,8 @@ failure recovery.
    `--base-path` derived from DPKG_ROOT (or `/` if unset).
    Pass `--listen-port` and `--peer-address` from the
    `LISTEN_PORT` and `PEER_ADDRESS` environment variables
-   if set. Under DPKG_ROOT, the binary path resolves under
-   the alternate root.
+   (defaults to 8001 and localhost:8001 if not set).
+   Under DPKG_ROOT, the binary path resolves under the alternate root.
 
 3. **Fix ownership to service user.** Set ownership and
    permissions on all created files:

@@ -498,7 +498,9 @@ fn setup_subcommand_creates_filesystem() {
         "auto_aliases.db should exist (postalias ran)"
     );
 
-    println!("  All expected files exist: config.toml, server.key, server.crt, auto_aliases, auto_aliases.db");
+    println!(
+        "  All expected files exist: config.toml, server.key, server.crt, auto_aliases, auto_aliases.db"
+    );
     // Verify config content.
     let config = fs::read_to_string(&config_file).unwrap();
     assert!(
@@ -571,7 +573,10 @@ fn setup_subcommand_creates_filesystem() {
 fn status_with_running_daemon() {
     println!("\n=== status_with_running_daemon ===");
     let fixture = TwoServerFixture::new();
-    println!("  Two-server fixture: ports {}/{}, mutual TLS certs generated", fixture.port_a, fixture.port_b);
+    println!(
+        "  Two-server fixture: ports {}/{}, mutual TLS certs generated",
+        fixture.port_a, fixture.port_b
+    );
     println!("  Starting daemon on server A (port {})...", fixture.port_a);
     let _guard = DaemonGuard::new(start_daemon(fixture.base_a()));
     println!("  Daemon A running");
@@ -614,18 +619,39 @@ fn status_with_running_daemon() {
 fn new_alias_full_sync() {
     println!("\n=== new_alias_full_sync ===");
     let fixture = TwoServerFixture::new();
-    println!("  Two-server fixture: ports {}/{}, mutual TLS certs generated", fixture.port_a, fixture.port_b);
+    println!(
+        "  Two-server fixture: ports {}/{}, mutual TLS certs generated",
+        fixture.port_a, fixture.port_b
+    );
     println!("  Starting daemon on server A (port {})...", fixture.port_a);
     let _guard = DaemonGuard::new(start_daemon(fixture.base_a()));
     println!("  Daemon A running");
 
     // Show alias files before.
-    let before_b = fs::read_to_string(fixture.base_b().join("var/lib/alias_sync/auto_aliases")).unwrap();
-    let before_a = fs::read_to_string(fixture.base_a().join("var/lib/alias_sync/auto_aliases")).unwrap();
-    println!("  Server A auto_aliases BEFORE: {:?}", if before_a.is_empty() { "(empty)" } else { &before_a });
-    println!("  Server B auto_aliases BEFORE: {:?}", if before_b.is_empty() { "(empty)" } else { &before_b });
+    let before_b =
+        fs::read_to_string(fixture.base_b().join("var/lib/alias_sync/auto_aliases")).unwrap();
+    let before_a =
+        fs::read_to_string(fixture.base_a().join("var/lib/alias_sync/auto_aliases")).unwrap();
+    println!(
+        "  Server A auto_aliases BEFORE: {:?}",
+        if before_a.is_empty() {
+            "(empty)"
+        } else {
+            &before_a
+        }
+    );
+    println!(
+        "  Server B auto_aliases BEFORE: {:?}",
+        if before_b.is_empty() {
+            "(empty)"
+        } else {
+            &before_b
+        }
+    );
 
-    println!("  Running 'new-alias testalias user@example.com Integration test alias' from server B...");
+    println!(
+        "  Running 'new-alias testalias user@example.com Integration test alias' from server B..."
+    );
     // Create alias from server B.
     let output = Command::new(bin_path())
         .args([
@@ -703,7 +729,10 @@ fn new_alias_full_sync() {
 fn new_alias_conflict_detection() {
     println!("\n=== new_alias_conflict_detection ===");
     let fixture = TwoServerFixture::new();
-    println!("  Two-server fixture: ports {}/{}, mutual TLS certs generated", fixture.port_a, fixture.port_b);
+    println!(
+        "  Two-server fixture: ports {}/{}, mutual TLS certs generated",
+        fixture.port_a, fixture.port_b
+    );
     println!("  Starting daemon on server A (port {})...", fixture.port_a);
     let _guard = DaemonGuard::new(start_daemon(fixture.base_a()));
     println!("  Daemon A running");
@@ -759,7 +788,10 @@ fn new_alias_conflict_detection() {
         !output2.status.success(),
         "second new-alias with same name should fail"
     );
-    println!("  Second creation failed as expected (exit {})", output2.status);
+    println!(
+        "  Second creation failed as expected (exit {})",
+        output2.status
+    );
 
     let stderr2 = String::from_utf8_lossy(&output2.stderr);
     assert!(
@@ -782,6 +814,98 @@ fn new_alias_conflict_detection() {
     println!("  PASSED");
 }
 
+/// Try to create an alias when the peer daemon is NOT running. Should fail
+/// without writing anything locally (both-or-neither guarantee).
+#[test]
+#[ignore]
+fn new_alias_peer_unreachable() {
+    println!("\n=== new_alias_peer_unreachable ===");
+    let fixture = TwoServerFixture::new();
+    println!(
+        "  Two-server fixture: ports {}/{}, mutual TLS certs generated",
+        fixture.port_a, fixture.port_b
+    );
+    println!("  NOT starting daemon on server A (peer will be unreachable)");
+
+    // Show alias file before (should be empty).
+    let before_b =
+        fs::read_to_string(fixture.base_b().join("var/lib/alias_sync/auto_aliases")).unwrap();
+    println!(
+        "  Server B auto_aliases BEFORE: {:?}",
+        if before_b.is_empty() {
+            "(empty)"
+        } else {
+            &before_b
+        }
+    );
+
+    println!("  Running 'new-alias unreachable user@example.com Test alias' from server B...");
+    println!("  (This will retry 3 times at 2-second intervals, ~6 seconds total)");
+    // Try to create an alias from server B. The peer (A) is not running.
+    let output = Command::new(bin_path())
+        .args([
+            "--base-path",
+            fixture.base_b().to_str().unwrap(),
+            "new-alias",
+            "unreachable",
+            "user@example.com",
+            "Test",
+            "alias",
+        ])
+        .env("ALIAS_SYNC_BASE_PATH", fixture.base_b())
+        .output()
+        .expect("failed to run new-alias");
+
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    let stderr = String::from_utf8_lossy(&output.stderr);
+
+    println!("  new-alias exited with status: {}", output.status);
+    println!("  stdout: {}", stdout);
+    println!("  stderr: {}", stderr);
+
+    // Check what was actually written before asserting
+    let after_b_temp =
+        fs::read_to_string(fixture.base_b().join("var/lib/alias_sync/auto_aliases")).unwrap();
+    println!("  Server B auto_aliases AFTER command: {:?}", after_b_temp);
+
+    // Check for transaction files
+    let var_lib_b = fixture.base_b().join("var/lib/alias_sync");
+    if let Ok(entries) = fs::read_dir(&var_lib_b) {
+        println!("  Files in var/lib/alias_sync:");
+        for entry in entries.filter_map(|e| e.ok()) {
+            println!("    - {}", entry.file_name().to_string_lossy());
+        }
+    }
+
+    assert!(
+        !output.status.success(),
+        "new-alias should fail when peer is unreachable\nstdout: {stdout}\nstderr: {stderr}"
+    );
+
+    println!("  Command failed as expected (non-zero exit)");
+    println!("  Checking stderr for unreachability message...");
+    // Stderr should mention connection failure or peer unreachable.
+    assert!(
+        stderr.to_lowercase().contains("unreachable")
+            || stderr.to_lowercase().contains("connection")
+            || stderr.to_lowercase().contains("failed"),
+        "stderr should mention peer unreachability or connection failure\nstderr: {stderr}"
+    );
+
+    println!("  Stderr mentions unreachability/connection failure");
+    println!("  Verifying both-or-neither guarantee: alias NOT written locally...");
+    // Verify alias file on B is still empty (both-or-neither guarantee).
+    let after_b =
+        fs::read_to_string(fixture.base_b().join("var/lib/alias_sync/auto_aliases")).unwrap();
+    assert!(
+        after_b.is_empty(),
+        "alias file should remain empty when peer unreachable (both-or-neither)\ncontent: {after_b}"
+    );
+
+    println!("  Server B auto_aliases AFTER: (empty) — both-or-neither guarantee preserved!");
+    println!("  PASSED");
+}
+
 // ── Pipe subcommand ─────────────────────────────────────────────────
 
 /// Pipe an e-mail, verify alias created on both sides, confirmation sent.
@@ -789,12 +913,17 @@ fn new_alias_conflict_detection() {
 fn pipe_subcommand_full_email_sync() {
     println!("\n=== pipe_subcommand_full_email_sync ===");
     let fixture = TwoServerFixture::new();
-    println!("  Two-server fixture: ports {}/{}, mutual TLS certs generated", fixture.port_a, fixture.port_b);
+    println!(
+        "  Two-server fixture: ports {}/{}, mutual TLS certs generated",
+        fixture.port_a, fixture.port_b
+    );
     println!("  Starting daemon on server A (port {})...", fixture.port_a);
     let _guard = DaemonGuard::new(start_daemon(fixture.base_a()));
     println!("  Daemon A running");
 
-    println!("  Composing RFC 5322 e-mail (Subject: pipealias, Body: 'A test description for pipe')...");
+    println!(
+        "  Composing RFC 5322 e-mail (Subject: pipealias, Body: 'A test description for pipe')..."
+    );
     // Compose a minimal RFC 5322 e-mail.
     let email = b"From: user@example.com\r\n\
                   Subject: pipealias\r\n\
@@ -802,7 +931,9 @@ fn pipe_subcommand_full_email_sync() {
                   \r\n\
                   A test description for pipe\r\n";
 
-    println!("  Running 'pipe --sasl-user user@example.com --recipient user@example.com' on server B...");
+    println!(
+        "  Running 'pipe --sasl-user user@example.com --recipient user@example.com' on server B..."
+    );
     // Run pipe on server B. The SASL user must match the recipient
     // for validate_pipe_auth to pass.
     let mut child = Command::new(bin_path())
@@ -963,18 +1094,110 @@ fn pipe_unauthenticated_silent_drop() {
     println!("  PASSED");
 }
 
+/// Pipe with SASL user that doesn't match recipient — should silently drop.
+#[test]
+#[ignore]
+fn pipe_sasl_user_mismatch_rejected() {
+    println!("\n=== pipe_sasl_user_mismatch_rejected ===");
+    let fixture = TwoServerFixture::new();
+    println!(
+        "  Two-server fixture: ports {}/{}, mutual TLS certs generated",
+        fixture.port_a, fixture.port_b
+    );
+    println!("  Starting daemon on server A (port {})...", fixture.port_a);
+    let _guard = DaemonGuard::new(start_daemon(fixture.base_a()));
+    println!("  Daemon A running");
+
+    println!("  Composing RFC 5322 e-mail (Subject: mismatchalias, Body: 'Test description')...");
+    // Compose a minimal RFC 5322 e-mail.
+    let email = b"From: user@example.com\r\n\
+                  Subject: mismatchalias\r\n\
+                  Content-Type: text/plain\r\n\
+                  \r\n\
+                  Test description\r\n";
+
+    println!(
+        "  Running 'pipe --sasl-user other@example.com --recipient user@example.com' on server B..."
+    );
+    println!("  SASL user (other@example.com) does NOT match recipient (user@example.com)");
+    // Run pipe on server B with mismatched SASL user and recipient.
+    // This is a DestinationMismatch error — unlike empty SASL (silent drop),
+    // a non-empty but wrong SASL user exits with EX_NOPERM (77) so Postfix bounces.
+    let mut child = Command::new(bin_path())
+        .args([
+            "--base-path",
+            fixture.base_b().to_str().unwrap(),
+            "pipe",
+            "--sasl-user",
+            "other@example.com",
+            "--sender",
+            "user@example.com",
+            "--recipient",
+            "user@example.com",
+        ])
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .expect("failed to start pipe");
+
+    // Write the e-mail to stdin and close the pipe.
+    let mut stdin = child.stdin.take().unwrap();
+    stdin.write_all(email).unwrap();
+    drop(stdin);
+
+    let output = child.wait_with_output().expect("failed to wait for pipe");
+    let stderr = String::from_utf8_lossy(&output.stderr);
+
+    // DestinationMismatch exits with EX_NOPERM (77), not silent drop.
+    assert_eq!(
+        output.status.code(),
+        Some(77),
+        "pipe with SASL mismatch should exit 77 (EX_NOPERM), got: {:?}\nstderr: {stderr}",
+        output.status
+    );
+    assert!(
+        stderr.contains("not authorized"),
+        "stderr should mention authorization failure\nstderr: {stderr}"
+    );
+
+    println!("  Pipe exited 77 (EX_NOPERM) with auth error on stderr");
+    println!("  Checking alias file on server B (should be unchanged/empty)...");
+    // Alias file should be unchanged (empty).
+    let aliases_b =
+        fs::read_to_string(fixture.base_b().join("var/lib/alias_sync/auto_aliases")).unwrap();
+    assert!(
+        aliases_b.is_empty(),
+        "alias file should be unchanged (empty, no sync attempted)\ncontent: {aliases_b}"
+    );
+
+    println!("  Server B alias file unchanged (empty)");
+    println!("  Checking server A alias file (should also be empty, no sync occurred)...");
+    // Alias file on A should also be empty (no sync occurred).
+    let aliases_a =
+        fs::read_to_string(fixture.base_a().join("var/lib/alias_sync/auto_aliases")).unwrap();
+    assert!(
+        aliases_a.is_empty(),
+        "alias file on A should be unchanged (empty, no sync)\ncontent: {aliases_a}"
+    );
+
+    println!("  Server A alias file unchanged (empty)");
+    println!("  PASSED");
+}
+
 // ── Maintainer scripts ──────────────────────────────────────────────
 
-/// Run postinst configure (first install) and postrm purge against a
-/// mock filesystem. Verify files are created then cleaned up.
+/// Run postinst configure (first install), prerm, and postrm purge
+/// against a mock filesystem. Verify files are created, service is
+/// stopped/disabled, then everything is cleaned up.
 #[test]
-fn maintainer_scripts_postinst_and_postrm() {
-    println!("\n=== maintainer_scripts_postinst_and_postrm ===");
+fn maintainer_scripts_postinst_prerm_and_postrm() {
+    println!("\n=== maintainer_scripts_postinst_prerm_and_postrm ===");
     let tmp = tempfile::tempdir().expect("tempdir");
     let base = tmp.path();
     println!("  Tempdir: {}", base.display());
 
-    println!("  Setting up mock filesystem (symlinks, passwd, postinst/postrm links)...");
+    println!("  Setting up mock filesystem (symlinks, passwd, postinst/prerm/postrm links)...");
     // Create mock symlinks and empty passwd.
     create_mock_symlinks(base);
     fs::create_dir_all(base.join("etc")).unwrap();
@@ -988,14 +1211,19 @@ fn maintainer_scripts_postinst_and_postrm() {
     let _ = fs::remove_file(&alias_sync_link);
     std::os::unix::fs::symlink(bin_path(), &alias_sync_link).unwrap();
 
-    // Create postinst and postrm symlinks to the maintainer_scripts binary.
+    // Create postinst, prerm, and postrm symlinks to the maintainer_scripts binary.
     let postinst_link = base.join("postinst");
+    let prerm_link = base.join("prerm");
     let postrm_link = base.join("postrm");
     std::os::unix::fs::symlink(maintainer_scripts_bin(), &postinst_link).unwrap();
+    std::os::unix::fs::symlink(maintainer_scripts_bin(), &prerm_link).unwrap();
     std::os::unix::fs::symlink(maintainer_scripts_bin(), &postrm_link).unwrap();
 
     // ── Phase 1: postinst configure ──────────────────────────────
-    println!("  Phase 1: Running 'postinst configure' (DPKG_ROOT={})...", base.display());
+    println!(
+        "  Phase 1: Running 'postinst configure' (DPKG_ROOT={})...",
+        base.display()
+    );
 
     let output = Command::new(&postinst_link)
         .arg("configure")
@@ -1043,7 +1271,9 @@ fn maintainer_scripts_postinst_and_postrm() {
 
     println!("  config.toml, server.key, server.crt, auto_aliases all exist");
     println!("  Config contains listen_port = 9001");
-    println!("  Checking mock log for expected commands (getent/adduser, systemctl, chown/chmod)...");
+    println!(
+        "  Checking mock log for expected commands (getent/adduser, systemctl, chown/chmod)..."
+    );
     // Verify mock log shows expected commands.
     let log = read_mock_log(base);
     assert!(
@@ -1061,20 +1291,52 @@ fn maintainer_scripts_postinst_and_postrm() {
 
     println!("  Mock log confirms: user creation, systemctl, ownership commands ran");
 
-    // ── Phase 2: postrm purge ────────────────────────────────────
-    println!("  Phase 2: Running 'postrm purge' (simulating dpkg --purge)...");
+    // ── Phase 2: prerm remove ────────────────────────────────────
+    println!("  Phase 2: Running 'prerm remove' (service should stop and disable)...");
 
-    let output2 = Command::new(&postrm_link)
+    let output_prerm = Command::new(&prerm_link)
+        .arg("remove")
+        .env("DPKG_ROOT", base)
+        .env("LISTEN_PORT", "9001")
+        .env("PEER_ADDRESS", "peer.example.com:9002")
+        .stdin(Stdio::null())
+        .output()
+        .expect("failed to run prerm");
+
+    let stderr_prerm = String::from_utf8_lossy(&output_prerm.stderr);
+    assert!(
+        output_prerm.status.success(),
+        "prerm remove should exit 0\nstderr: {stderr_prerm}"
+    );
+
+    println!("  prerm exited successfully");
+    println!("  Checking mock log for systemctl stop and disable commands...");
+    // Verify systemctl stop and disable commands.
+    let log_prerm = read_mock_log(base);
+    assert!(
+        log_prerm.contains("systemctl") && log_prerm.contains("stop"),
+        "mock log should show 'systemctl stop'\nlog: {log_prerm}"
+    );
+    assert!(
+        log_prerm.contains("systemctl") && log_prerm.contains("disable"),
+        "mock log should show 'systemctl disable'\nlog: {log_prerm}"
+    );
+    println!("  Mock log confirms: systemctl stop and disable ran");
+
+    // ── Phase 3: postrm purge ────────────────────────────────────
+    println!("  Phase 3: Running 'postrm purge' (simulating dpkg --purge)...");
+
+    let output_postrm = Command::new(&postrm_link)
         .arg("purge")
         .env("DPKG_ROOT", base)
         .stdin(Stdio::null())
         .output()
         .expect("failed to run postrm");
 
-    let stderr2 = String::from_utf8_lossy(&output2.stderr);
+    let stderr_postrm = String::from_utf8_lossy(&output_postrm.stderr);
     assert!(
-        output2.status.success(),
-        "postrm purge should exit 0\nstderr: {stderr2}"
+        output_postrm.status.success(),
+        "postrm purge should exit 0\nstderr: {stderr_postrm}"
     );
 
     println!("  postrm purge exited successfully");
@@ -1097,10 +1359,10 @@ fn maintainer_scripts_postinst_and_postrm() {
 
     println!("  config.toml, server.key, auto_aliases all removed");
     // Mock log should show deluser (user removal).
-    let log2 = read_mock_log(base);
+    let log_postrm = read_mock_log(base);
     assert!(
-        log2.contains("deluser"),
-        "mock log should show deluser after purge\nlog: {log2}"
+        log_postrm.contains("deluser"),
+        "mock log should show deluser after purge\nlog: {log_postrm}"
     );
     println!("  Mock log confirms deluser ran (user cleaned up)");
     println!("  PASSED");

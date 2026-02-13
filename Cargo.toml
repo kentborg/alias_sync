@@ -61,6 +61,9 @@ xz2 = "0.1"
 # Dates
 chrono = { workspace = true }
 
+# Transaction IDs
+uuid = { workspace = true }
+
 # E-mail parsing
 mail-parser = "0.10"
 

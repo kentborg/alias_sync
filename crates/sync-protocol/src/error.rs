@@ -28,6 +28,13 @@ pub enum SyncError {
     #[error("transport error: {0}")]
     Transport(BoxError),
 
+    /// Transport error after the transaction was marked Sent.
+    ///
+    /// The transaction ID is returned so the caller can retry with
+    /// `retry_transaction()` instead of starting a new transaction.
+    #[error("transport error after send (txn {txn_id}): {source}")]
+    TransportAfterSend { txn_id: String, source: BoxError },
+
     /// Storage read/write error.
     #[error("storage error: {0}")]
     Storage(BoxError),

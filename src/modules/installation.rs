@@ -458,7 +458,7 @@ fn postfix_install_guidance(base_path: &Path) -> Result<()> {
     eprintln!();
 
     // 3. transport_maps
-    if transport_maps.contains("transport") {
+    if transport_maps.contains("/etc/postfix/transport") {
         eprintln!("3. transport_maps -- already configured, skipping");
     } else {
         let suggested = if transport_maps.is_empty() {
@@ -513,6 +513,17 @@ fn postfix_install_guidance(base_path: &Path) -> Result<()> {
     Ok(())
 }
 
+/// Strip file-based Postfix table type prefix (hash:, lmdb:, texthash:) from an entry.
+///
+/// Returns the path portion if the entry starts with a recognized file-based
+/// type, or None if it's a non-file type or has no prefix.
+fn strip_table_type(entry: &str) -> Option<&str> {
+    entry
+        .strip_prefix("hash:")
+        .or_else(|| entry.strip_prefix("lmdb:"))
+        .or_else(|| entry.strip_prefix("texthash:"))
+}
+
 /// Check whether MAKEALIAS_ADDRESS conflicts with existing users or aliases.
 fn check_makealias_conflict(base_path: &Path, alias_maps: &str) {
     let _ = base_path; // available for future use
@@ -537,7 +548,7 @@ fn check_makealias_conflict(base_path: &Path, alias_maps: &str) {
     // Check existing alias files for the address.
     for entry in alias_maps.split(',') {
         let entry = entry.trim();
-        if let Some(path) = entry.strip_prefix("hash:")
+        if let Some(path) = strip_table_type(entry)
             && let Ok(contents) = fs::read_to_string(path)
         {
             for line in contents.lines() {
@@ -674,11 +685,11 @@ fn postfix_purge_guidance(base_path: &Path) {
     // Check transport_maps.
     if let Ok(val) = run_cmd_stdout("postconf", &["-h", "transport_maps"]) {
         let val = val.trim();
-        if val.contains("transport") {
+        if val.contains("/etc/postfix/transport") {
             let cleaned: Vec<&str> = val
                 .split(',')
                 .map(|s| s.trim())
-                .filter(|s| !s.contains("transport"))
+                .filter(|s| !s.contains("/etc/postfix/transport"))
                 .collect();
             eprintln!("  transport_maps currently: {val}");
             eprintln!("  Suggested:                {}", cleaned.join(", "));

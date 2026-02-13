@@ -100,8 +100,11 @@ fn transport_error_leaves_transaction_for_recovery() {
     *transport.fail.borrow_mut() = true;
     let result = engine.initiate(&transport, |_| Ok(b"new".to_vec()));
     match result {
-        Err(SyncError::Transport(_)) => {}
-        other => panic!("expected Transport error, got: {other:?}"),
+        Err(SyncError::TransportAfterSend { txn_id, .. }) => {
+            // Verify we got a transaction ID back.
+            assert!(!txn_id.is_empty());
+        }
+        other => panic!("expected TransportAfterSend error, got: {other:?}"),
     }
     // Transaction should be LEFT for crash recovery (marked sent).
     assert_eq!(engine.txn_store.count(), 1);

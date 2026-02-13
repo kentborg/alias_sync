@@ -38,7 +38,10 @@ fn valid_digits() {
 
 #[test]
 fn returns_lowercased() {
-    assert_eq!(validate_alias_name("Mixed-Case").as_deref(), Ok("mixed-case"));
+    assert_eq!(
+        validate_alias_name("Mixed-Case").as_deref(),
+        Ok("mixed-case")
+    );
     assert_eq!(validate_alias_name("ABC").as_deref(), Ok("abc"));
 }
 
