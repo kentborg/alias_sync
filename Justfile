@@ -130,7 +130,7 @@ test-watch:
 
 # Run tests with coverage (requires cargo-tarpaulin)
 coverage:
-    cargo tarpaulin --out Html
+    cargo tarpaulin --workspace --out Html
 
 # Run property-based tests only (if using proptest)
 test-prop:

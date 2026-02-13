@@ -257,3 +257,16 @@ fn abandon_transaction_nonexistent() {
     // The mock delete() returns Ok even if the file doesn't exist.
     engine.abandon_transaction("nonexistent").unwrap();
 }
+
+#[test]
+fn retry_transaction_lock_busy() {
+    let storage = MockStorage::new(b"initial");
+    let txn_store = MockTransactionStore::new();
+    let lock = MockLock::already_held();
+    let engine = SyncEngine::new(storage, txn_store, lock);
+
+    let transport = MockTransport::responding_with(SyncResponse::Committed);
+
+    let err = engine.retry_transaction(&transport, "any-id").unwrap_err();
+    assert!(matches!(err, SyncError::LockBusy));
+}
