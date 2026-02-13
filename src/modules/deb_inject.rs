@@ -153,8 +153,15 @@ pub fn process_control_archive(
 
         // Append the three script entries.
         for name in SCRIPT_NAMES {
-            let mut header = tar::Header::new_gnu();
-            header.set_path(name)?;
+            let mut header = tar::Header::new_old();
+            // Write path directly into header bytes. The tar crate's
+            // set_path() strips the "./" prefix, but dpkg requires it.
+            #[allow(clippy::indexing_slicing)]
+            {
+                // The name field is 100 bytes; our paths are <=12 bytes.
+                let name_bytes = name.as_bytes();
+                header.as_old_mut().name[..name_bytes.len()].copy_from_slice(name_bytes);
+            }
             header.set_size(scripts.len() as u64);
             header.set_mode(0o755);
             header.set_uid(0);
