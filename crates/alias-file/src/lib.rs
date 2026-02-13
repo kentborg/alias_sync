@@ -17,3 +17,6 @@ pub use fingerprint::fingerprint;
 pub use parse::parse;
 pub use types::{AliasEntry, AliasFile, FileEntry, MAX_DESCRIPTION_CHARS, METADATA_SEPARATOR};
 pub use validate::validate_alias_name;
+
+#[cfg(feature = "test-support")]
+pub mod test_fixtures;

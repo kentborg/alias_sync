@@ -7,7 +7,11 @@ description = "Alias file parsing, writing, canonicalization, and fingerprinting
 [lints]
 workspace = true
 
+[features]
+test-support = ["rand"]
+
 [dependencies]
 thiserror = { workspace = true }
 chrono = { workspace = true }
 sha2 = { workspace = true }
+rand = { version = "0.9", features = ["small_rng"], optional = true }

@@ -2025,9 +2025,27 @@ fn dual_daemon_deb_lifecycle() {
         "Server A: auto_aliases should exist"
     );
 
+    // Pre-populate server A's alias file with realistic test data.
+    let seed_content = alias_file::test_fixtures::generate_test_alias_file(42);
+    let alias_file_a = base_a.join("var/lib/alias_sync/auto_aliases");
+    fs::write(&alias_file_a, &seed_content).expect("write seed aliases to server A");
+    println!(
+        "  Pre-populated server A alias file ({} bytes, {} lines)",
+        seed_content.len(),
+        seed_content.lines().count()
+    );
+
     // Install server B (peers with A's port).
     install_server_via_dpkg(base_b, &deb_path, port_b, &format!("127.0.0.1:{}", port_a));
     println!("  Server B installed (port {})", port_b);
+
+    // Pre-populate server B with the same seed content (servers start consistent).
+    let alias_file_b = base_b.join("var/lib/alias_sync/auto_aliases");
+    fs::write(&alias_file_b, &seed_content).expect("write seed aliases to server B");
+    println!(
+        "  Pre-populated server B alias file ({} bytes)",
+        seed_content.len()
+    );
 
     // Verify server B installation.
     assert!(
@@ -2280,8 +2298,34 @@ fn dual_daemon_deb_lifecycle() {
     );
 
     let final_count = final_aliases_a.lines().filter(|l| l.contains(':')).count();
-    println!("  Final alias file content:\n{}", final_aliases_a);
     println!("  Both servers consistent, {} aliases each", final_count);
+
+    // Verify seed data survived: parse the original seed and confirm every
+    // alias from it is still present in the final file.
+    let (seed_parsed, _) = alias_file::parse(&seed_content);
+    let (final_parsed, _) = alias_file::parse(&final_aliases_a);
+    for entry in &seed_parsed.entries {
+        match entry {
+            alias_file::FileEntry::Conforming(a) => {
+                assert!(
+                    final_parsed.contains_alias(&a.alias),
+                    "Seed alias '{}' should survive in final file",
+                    a.alias
+                );
+            }
+            alias_file::FileEntry::LegacyAlias { alias, .. } => {
+                assert!(
+                    final_parsed.contains_alias(alias),
+                    "Seed legacy alias '{alias}' should survive in final file"
+                );
+            }
+            alias_file::FileEntry::Other(_) => {}
+        }
+    }
+    println!(
+        "  All {} seed aliases preserved through sync transactions",
+        seed_parsed.alias_count()
+    );
 
     // ── Phase 9: Shutdown daemons ─────────────────────────────────────
     println!("\nPhase 9: Shutting down daemons...");

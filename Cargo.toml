@@ -98,6 +98,7 @@ name = "inject_deb_scripts"
 path = "src/bin/inject_deb_scripts.rs"
 
 [dev-dependencies]
+alias-file = { path = "crates/alias-file", features = ["test-support"] }
 
 [package.metadata.deb]
 name = "alias-sync"
