@@ -3,6 +3,7 @@ use clap::Parser;
 
 use alias_sync::modules::application;
 use alias_sync::modules::cli::{Cli, Command};
+use alias_sync::modules::configure_postfix;
 #[cfg(debug_assertions)]
 use alias_sync::modules::constants::{DEBUG_BASE_PATH_A, DEBUG_BASE_PATH_B};
 use alias_sync::modules::installation;
@@ -56,13 +57,17 @@ fn main() -> Result<()> {
         );
     }
 
-    // Setup runs before the config file exists; handle it separately.
+    // Setup and configure-postfix run before the config file exists.
     if let Command::Setup {
         listen_port,
         peer_address,
     } = cli.command
     {
         return installation::run_setup(&cli.base_path, listen_port, peer_address);
+    }
+
+    if let Command::ConfigurePostfix = cli.command {
+        return configure_postfix::run_configure_postfix(&cli.base_path);
     }
 
     // Load and validate configuration (all subcommands except setup).
@@ -105,6 +110,7 @@ fn main() -> Result<()> {
             }
         }
         Command::Setup { .. } => unreachable!("handled above"),
+        Command::ConfigurePostfix => unreachable!("handled above"),
     }
 
     Ok(())

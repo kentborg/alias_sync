@@ -62,4 +62,7 @@ pub enum Command {
 
     /// Check configuration, certificates, peer connectivity, and consistency.
     Status,
+
+    /// Configure Postfix for alias_sync (transport, alias_maps, etc.).
+    ConfigurePostfix,
 }

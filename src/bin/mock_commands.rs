@@ -279,33 +279,67 @@ struct MockPostconfConfig {
 }
 
 fn mock_postconf(base_path: &Path, args: &[String]) -> Result<ExitCode> {
-    // Expect: postconf -h <parameter>
-    // Find the -h flag and the parameter that follows it.
-    let param = args
+    // Check for read mode: postconf -h <parameter>
+    let read_param = args
         .windows(2)
         .find(|w| w.first().map(|s| s.as_str() == "-h").unwrap_or(false))
         .and_then(|w| w.get(1))
         .map(|s| s.as_str());
 
-    let param = match param {
-        Some(p) => p,
-        None => bail!("mock postconf: expected -h <parameter>"),
-    };
+    if let Some(param) = read_param {
+        // Read mode: query a parameter value.
+        let config_path = base_path.join(POSTCONF_CONFIG_PATH);
+        let value = if config_path.exists() {
+            let contents = fs::read_to_string(&config_path)
+                .with_context(|| config_path.display().to_string())?;
+            let config: MockPostconfConfig =
+                toml::from_str(&contents).with_context(|| config_path.display().to_string())?;
+            config.values.get(param).cloned().unwrap_or_default()
+        } else {
+            default_postconf_value(param).to_string()
+        };
 
-    // Try reading the mock config file; fall back to defaults.
-    let config_path = base_path.join(POSTCONF_CONFIG_PATH);
-    let value = if config_path.exists() {
-        let contents =
-            fs::read_to_string(&config_path).with_context(|| config_path.display().to_string())?;
-        let config: MockPostconfConfig =
-            toml::from_str(&contents).with_context(|| config_path.display().to_string())?;
-        config.values.get(param).cloned().unwrap_or_default()
-    } else {
-        default_postconf_value(param).to_string()
-    };
+        println!("{value}");
+        return Ok(ExitCode::SUCCESS);
+    }
 
-    println!("{value}");
-    Ok(ExitCode::SUCCESS)
+    // Check for write mode: postconf "param = value" (no -h flag).
+    // The argument is "param = value" as a single string.
+    let write_arg = args.iter().find(|a| a.contains('='));
+
+    if let Some(assignment) = write_arg {
+        let (param, value) = assignment
+            .split_once('=')
+            .context("mock postconf: invalid assignment")?;
+        let param = param.trim();
+        let value = value.trim();
+
+        // Read existing config, update, write back.
+        let config_path = base_path.join(POSTCONF_CONFIG_PATH);
+        let mut values: HashMap<String, String> = if config_path.exists() {
+            let contents = fs::read_to_string(&config_path)
+                .with_context(|| config_path.display().to_string())?;
+            let config: MockPostconfConfig =
+                toml::from_str(&contents).with_context(|| config_path.display().to_string())?;
+            config.values
+        } else {
+            HashMap::new()
+        };
+
+        values.insert(param.to_string(), value.to_string());
+
+        // Write back as TOML.
+        if let Some(parent) = config_path.parent() {
+            fs::create_dir_all(parent).with_context(|| format!("creating {}", parent.display()))?;
+        }
+        let toml_str = toml::to_string(&values).context("serializing mock_postconf.toml")?;
+        fs::write(&config_path, toml_str)
+            .with_context(|| format!("writing {}", config_path.display()))?;
+
+        return Ok(ExitCode::SUCCESS);
+    }
+
+    bail!("mock postconf: expected -h <parameter> or <param>=<value>")
 }
 
 fn default_postconf_value(param: &str) -> &str {
@@ -313,6 +347,8 @@ fn default_postconf_value(param: &str) -> &str {
         "alias_maps" => "hash:/etc/aliases",
         "alias_database" => "hash:/etc/aliases",
         "transport_maps" => "",
+        "mydestination" => "mail.example.com, example.com, localhost",
+        "myhostname" => "mail.example.com",
         _ => "",
     }
 }

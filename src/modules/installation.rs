@@ -12,8 +12,8 @@ use std::process::Command;
 use anyhow::{Context, Result, bail};
 
 use super::constants::{
-    ALIAS_FILE_PATH, CONFIG_DIR, DEFAULT_LISTEN_PORT, DEFAULT_PEER_ADDRESS, MAKEALIAS_ADDRESS,
-    PEER_CERT, PKG_NAME, SERVER_CERT, SERVER_KEY, VAR_LIB_DIR,
+    ALIAS_FILE_PATH, CONFIG_DIR, DEFAULT_LISTEN_PORT, DEFAULT_PEER_ADDRESS, PEER_CERT, PKG_NAME,
+    SERVER_CERT, SERVER_KEY, VAR_LIB_DIR,
 };
 use super::runtime_config::resolve_path;
 
@@ -340,8 +340,8 @@ pub fn postinst_configure_first_install(base_path: &Path) -> Result<()> {
     // VAR_LIB_DIR + contents: alias_sync:alias_sync
     run_cmd("chown", &["-R", &owner_pkg_pkg, &var_lib_dir_str])?;
 
-    // 4. Postfix configuration guidance.
-    postfix_install_guidance(base_path)?;
+    // 4. Postfix configuration: show report and tell admin to run configure-postfix.
+    postfix_install_report(base_path);
 
     // 5. Enable and start service.
     let service_name = format!("{PKG_NAME}.service");
@@ -409,182 +409,26 @@ pub fn postinst_configure_upgrade(base_path: &Path) -> Result<()> {
     Ok(())
 }
 
-/// Print Postfix configuration guidance during first install.
-fn postfix_install_guidance(base_path: &Path) -> Result<()> {
-    let alias_file_path = resolve_path(base_path, ALIAS_FILE_PATH);
-    let alias_file_str = alias_file_path.to_string_lossy();
-
-    eprintln!();
-    eprintln!("=== Postfix configuration required ===");
+/// Show Postfix configuration report during first install and direct admin
+/// to run `configure-postfix` to apply changes.
+fn postfix_install_report(base_path: &Path) {
     eprintln!();
 
-    // Query current values.
-    let alias_maps = run_cmd_stdout("postconf", &["-h", "alias_maps"])
-        .unwrap_or_default()
-        .trim()
-        .to_string();
-    let alias_database = run_cmd_stdout("postconf", &["-h", "alias_database"])
-        .unwrap_or_default()
-        .trim()
-        .to_string();
-    let transport_maps = run_cmd_stdout("postconf", &["-h", "transport_maps"])
-        .unwrap_or_default()
-        .trim()
-        .to_string();
-
-    let our_alias_entry = format!("hash:{alias_file_str}");
-
-    // 1. alias_maps
-    if alias_maps.contains(alias_file_str.as_ref()) {
-        eprintln!("1. alias_maps -- already configured, skipping");
-    } else {
-        let suggested = if alias_maps.is_empty() {
-            our_alias_entry.clone()
-        } else {
-            format!("{alias_maps}, {our_alias_entry}")
-        };
-        eprintln!("1. alias_maps -- add our alias file");
-        eprintln!();
-        eprintln!("   Current:   {alias_maps}");
-        eprintln!("   Suggested: {suggested}");
-        eprintln!("   Run: sudo postconf \"alias_maps = {suggested}\"");
-    }
-    eprintln!();
-
-    // 2. alias_database
-    if alias_database.contains(alias_file_str.as_ref()) {
-        eprintln!("2. alias_database -- already configured, skipping");
-    } else {
-        let suggested = if alias_database.is_empty() {
-            our_alias_entry.clone()
-        } else {
-            format!("{alias_database}, {our_alias_entry}")
-        };
-        eprintln!("2. alias_database -- same change");
-        eprintln!();
-        eprintln!("   Current:   {alias_database}");
-        eprintln!("   Suggested: {suggested}");
-        eprintln!("   Run: sudo postconf \"alias_database = {suggested}\"");
-    }
-    eprintln!();
-
-    // 3. transport_maps
-    if transport_maps.contains("/etc/postfix/transport") {
-        eprintln!("3. transport_maps -- already configured, skipping");
-    } else {
-        let suggested = if transport_maps.is_empty() {
-            "hash:/etc/postfix/transport".to_string()
-        } else {
-            format!("{transport_maps}, hash:/etc/postfix/transport")
-        };
-        eprintln!("3. transport_maps -- add our transport file");
-        eprintln!();
-        eprintln!("   Current:   {transport_maps}");
-        eprintln!("   Suggested: {suggested}");
-        eprintln!("   Run: sudo postconf \"transport_maps = {suggested}\"");
-    }
-    eprintln!();
-
-    // 4. master.cf entry
-    eprintln!("4. Add to /etc/postfix/master.cf:");
-    eprintln!();
-    eprintln!("   alias_handler  unix  -  n  n  -  -  pipe");
-    eprintln!("       flags=F user={PKG_NAME}");
-    eprintln!("       argv=/usr/sbin/{PKG_NAME} pipe");
-    eprintln!("       --sasl-user ${{sasl_username}}");
-    eprintln!("       --sender ${{sender}}");
-    eprintln!("       --recipient ${{recipient}}");
-    eprintln!();
-
-    // 5. Check for MAKEALIAS_ADDRESS conflict before transport entry.
-    check_makealias_conflict(base_path, &alias_maps);
-
-    eprintln!("5. Add to /etc/postfix/transport (one line per domain):");
-    eprintln!();
-    eprintln!("   {MAKEALIAS_ADDRESS}@your-domain.com    alias_handler:");
-    eprintln!();
-
-    // Prompt for action.
-    if std::io::stdin().is_terminal() {
-        eprintln!("Please make these changes now, in another terminal.");
-        eprint!("Press Enter when done (or 's' to skip): ");
-        io::stderr().flush()?;
-
-        let mut input = String::new();
-        io::stdin().read_line(&mut input)?;
-        let input = input.trim();
-
-        if input.eq_ignore_ascii_case("s") {
-            eprintln!("Skipped Postfix configuration. Remember to do it manually.");
-        } else {
-            // Run postmap and postfix reload.
-            run_cmd_allow_failure("postmap", &["/etc/postfix/transport"]);
-            run_cmd_allow_failure("postfix", &["reload"]);
+    // Try to build and print the report. If postconf isn't available, just
+    // tell the admin to run configure-postfix later.
+    match super::configure_postfix::build_report(base_path) {
+        Ok(report) => {
+            super::configure_postfix::print_report(&report);
         }
-    } else {
-        eprintln!("Non-interactive mode: skipping Postfix configuration prompt.");
-        eprintln!("Remember to make these changes manually.");
-    }
-
-    Ok(())
-}
-
-/// Strip file-based Postfix table type prefix (hash:, lmdb:, texthash:) from an entry.
-///
-/// Returns the path portion if the entry starts with a recognized file-based
-/// type, or None if it's a non-file type or has no prefix.
-fn strip_table_type(entry: &str) -> Option<&str> {
-    entry
-        .strip_prefix("hash:")
-        .or_else(|| entry.strip_prefix("lmdb:"))
-        .or_else(|| entry.strip_prefix("texthash:"))
-}
-
-/// Check whether MAKEALIAS_ADDRESS conflicts with existing users or aliases.
-fn check_makealias_conflict(base_path: &Path, alias_maps: &str) {
-    let _ = base_path; // available for future use
-
-    // Check Unix user.
-    let getent_status = Command::new("getent")
-        .args(["passwd", MAKEALIAS_ADDRESS])
-        .stdout(std::process::Stdio::null())
-        .stderr(std::process::Stdio::null())
-        .status();
-
-    if let Ok(status) = getent_status
-        && status.success()
-    {
-        eprintln!(
-            "   WARNING: '{MAKEALIAS_ADDRESS}' exists as a Unix user. \
-             This may conflict with alias delivery."
-        );
-        eprintln!();
-    }
-
-    // Check existing alias files for the address.
-    for entry in alias_maps.split(',') {
-        let entry = entry.trim();
-        if let Some(path) = strip_table_type(entry)
-            && let Ok(contents) = fs::read_to_string(path)
-        {
-            for line in contents.lines() {
-                let trimmed = line.trim();
-                if trimmed.starts_with(MAKEALIAS_ADDRESS)
-                    && trimmed
-                        .get(MAKEALIAS_ADDRESS.len()..)
-                        .map(|rest| rest.starts_with(':') || rest.starts_with(' '))
-                        .unwrap_or(false)
-                {
-                    eprintln!(
-                        "   WARNING: '{MAKEALIAS_ADDRESS}' already appears in {path}. \
-                         This may conflict."
-                    );
-                    eprintln!();
-                    break;
-                }
-            }
+        Err(e) => {
+            eprintln!("Could not query Postfix configuration: {e}");
         }
     }
+
+    eprintln!();
+    eprintln!("To apply Postfix configuration changes, run:");
+    eprintln!("  sudo {PKG_NAME} configure-postfix");
+    eprintln!();
 }
 
 // ── Prerm ────────────────────────────────────────────────────────────
@@ -659,77 +503,14 @@ pub fn postrm_purge(base_path: &Path) -> Result<()> {
     run_cmd_allow_failure("deluser", &["--quiet", "--system", PKG_NAME]);
     run_cmd_allow_failure("delgroup", &["--quiet", "--system", PKG_NAME]);
 
-    // 4. Postfix cleanup guidance.
-    postfix_purge_guidance(base_path);
+    // 4. Postfix cleanup (best-effort).
+    if command_exists("postconf")
+        && let Err(e) = super::configure_postfix::remove_postfix_config(base_path)
+    {
+        log::error!("Postfix cleanup failed: {e}");
+    }
 
     Ok(())
-}
-
-/// Print Postfix cleanup guidance on purge.
-fn postfix_purge_guidance(base_path: &Path) {
-    if !command_exists("postconf") {
-        return;
-    }
-
-    let alias_file_path = resolve_path(base_path, ALIAS_FILE_PATH);
-    let alias_file_str = alias_file_path.to_string_lossy();
-
-    eprintln!();
-    eprintln!("=== Postfix cleanup suggested ===");
-    eprintln!();
-
-    // Check alias_maps.
-    if let Ok(val) = run_cmd_stdout("postconf", &["-h", "alias_maps"]) {
-        let val = val.trim();
-        if val.contains(alias_file_str.as_ref()) {
-            let cleaned: Vec<&str> = val
-                .split(',')
-                .map(|s| s.trim())
-                .filter(|s| !s.contains(alias_file_str.as_ref()))
-                .collect();
-            eprintln!("  alias_maps currently: {val}");
-            eprintln!("  Suggested:            {}", cleaned.join(", "));
-            eprintln!();
-        }
-    }
-
-    // Check alias_database.
-    if let Ok(val) = run_cmd_stdout("postconf", &["-h", "alias_database"]) {
-        let val = val.trim();
-        if val.contains(alias_file_str.as_ref()) {
-            let cleaned: Vec<&str> = val
-                .split(',')
-                .map(|s| s.trim())
-                .filter(|s| !s.contains(alias_file_str.as_ref()))
-                .collect();
-            eprintln!("  alias_database currently: {val}");
-            eprintln!("  Suggested:                {}", cleaned.join(", "));
-            eprintln!();
-        }
-    }
-
-    // Check transport_maps.
-    if let Ok(val) = run_cmd_stdout("postconf", &["-h", "transport_maps"]) {
-        let val = val.trim();
-        if val.contains("/etc/postfix/transport") {
-            let cleaned: Vec<&str> = val
-                .split(',')
-                .map(|s| s.trim())
-                .filter(|s| !s.contains("/etc/postfix/transport"))
-                .collect();
-            eprintln!("  transport_maps currently: {val}");
-            eprintln!("  Suggested:                {}", cleaned.join(", "));
-            eprintln!();
-        }
-    }
-
-    eprintln!("  Remove from /etc/postfix/master.cf:");
-    eprintln!("    The alias_handler transport block");
-    eprintln!();
-    eprintln!("  Remove from /etc/postfix/transport:");
-    eprintln!("    Any {MAKEALIAS_ADDRESS}@ entries");
-    eprintln!();
-    eprintln!("  Then: sudo postmap /etc/postfix/transport && sudo postfix reload");
 }
 
 // ── Prepend debug paths to PATH ──────────────────────────────────────
