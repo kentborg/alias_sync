@@ -355,10 +355,19 @@ pub fn postinst_configure_first_install(base_path: &Path) -> Result<()> {
     eprintln!("       sudo {PKG_NAME} configure-postfix");
     eprintln!();
     eprintln!("   Shows what will change and asks before applying.");
-    eprintln!("   Also add the alias_handler block to /etc/postfix/master.cf");
-    eprintln!("   (see docs/installation.md for the exact lines).");
     eprintln!();
-    eprintln!("2. Exchange certificates with peer server");
+    eprintln!("2. Add the alias_handler transport to /etc/postfix/master.cf:");
+    eprintln!();
+    eprintln!("       alias_handler  unix  -  n  n  -  -  pipe");
+    eprintln!("           flags=F user={PKG_NAME}");
+    eprintln!("           argv=/usr/sbin/{PKG_NAME} pipe");
+    eprintln!("           --sasl-user ${{sasl_username}}");
+    eprintln!("           --sender ${{sender}}");
+    eprintln!("           --recipient ${{recipient}}");
+    eprintln!();
+    eprintln!("   Then: sudo postfix reload");
+    eprintln!();
+    eprintln!("3. Exchange certificates with peer server");
     eprintln!("   Copy this server's {CONFIG_DIR}/server.crt");
     eprintln!("   to the peer server as {CONFIG_DIR}/peer.crt,");
     eprintln!("   and vice versa.");
@@ -374,7 +383,7 @@ pub fn postinst_configure_first_install(base_path: &Path) -> Result<()> {
         .rsplit_once(':')
         .map_or(peer_address_env.as_str(), |(host, _)| host);
 
-    eprintln!("3. Ensure both servers' ports are reachable");
+    eprintln!("4. Ensure both servers' ports are reachable");
     eprintln!();
     eprintln!("   THIS server listens on port {listen_port_env}.");
     eprintln!("   The peer ({peer_host}) must be able to connect here.");
@@ -387,10 +396,10 @@ pub fn postinst_configure_first_install(base_path: &Path) -> Result<()> {
     eprintln!("   Check on-host firewalls (ufw, nftables, etc.) and any");
     eprintln!("   NAT/router between the two servers.");
     eprintln!();
-    eprintln!("4. Add users to the {PKG_NAME} group for CLI access:");
+    eprintln!("5. Add users to the {PKG_NAME} group for CLI access:");
     eprintln!("   sudo adduser USERNAME {PKG_NAME}");
     eprintln!();
-    eprintln!("5. Verify with: {PKG_NAME} status");
+    eprintln!("6. Verify with: {PKG_NAME} status");
     eprintln!("   Run on both servers after completing all steps.");
     eprintln!("   If the peer is unreachable, check the firewall first.");
     eprintln!();
