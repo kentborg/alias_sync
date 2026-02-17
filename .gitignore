@@ -88,3 +88,10 @@ data/
 # Added by cargo
 
 /target
+
+
+# I do a bind mount of this directory to /home/claude/.claude, but
+# there are credentials in there I don't want to accidentally commit,
+# let's ignore.
+
+.home-claude-.claude/

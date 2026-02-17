@@ -36,7 +36,8 @@
       "Bash(cargo zigbuild:*)",
       "Bash(rustup target add:*)",
       "Bash(du:*)",
-      "Bash(git config:*)"
+      "Bash(git config:*)",
+      "Bash(./target/debug/alias_sync:*)"
     ]
   }
 }
