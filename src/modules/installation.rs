@@ -340,20 +340,27 @@ pub fn postinst_configure_first_install(base_path: &Path) -> Result<()> {
     // VAR_LIB_DIR + contents: alias_sync:alias_sync
     run_cmd("chown", &["-R", &owner_pkg_pkg, &var_lib_dir_str])?;
 
-    // 4. Postfix configuration: show report and tell admin to run configure-postfix.
-    postfix_install_report(base_path);
-
-    // 5. Enable and start service.
+    // 4. Enable and start service.
     let service_name = format!("{PKG_NAME}.service");
     run_cmd("systemctl", &["daemon-reload"])?;
     run_cmd("systemctl", &["enable", &service_name])?;
     run_cmd("systemctl", &["start", &service_name])?;
 
-    // 6. Print remaining steps and pause so the admin reads them.
+    // 5. Print remaining steps (configure-postfix first, most important).
     eprintln!();
     eprintln!("=== {PKG_NAME}: remaining setup ===");
     eprintln!();
-    eprintln!("1. Exchange certificates with peer server");
+    eprintln!("1. Configure Postfix");
+    eprintln!("   sudo {PKG_NAME} configure-postfix");
+    eprintln!();
+    eprintln!("   This shows what will change and asks before applying.");
+    eprintln!("   Also add the alias_handler block to /etc/postfix/master.cf");
+    eprintln!("   (see docs/installation.md for the exact lines).");
+    eprintln!();
+    // Show the Postfix report inline so the admin can see
+    // what configure-postfix will do.
+    postfix_install_report(base_path);
+    eprintln!("2. Exchange certificates with peer server");
     eprintln!("   Copy this server's {CONFIG_DIR}/server.crt");
     eprintln!("   to the peer server as {CONFIG_DIR}/peer.crt,");
     eprintln!("   and vice versa.");
@@ -369,7 +376,7 @@ pub fn postinst_configure_first_install(base_path: &Path) -> Result<()> {
         .rsplit_once(':')
         .map_or(peer_address_env.as_str(), |(host, _)| host);
 
-    eprintln!("2. Ensure both servers' ports are reachable");
+    eprintln!("3. Ensure both servers' ports are reachable");
     eprintln!();
     eprintln!("   THIS server listens on port {listen_port_env}.");
     eprintln!("   The peer ({peer_host}) must be able to connect here.");
@@ -382,10 +389,10 @@ pub fn postinst_configure_first_install(base_path: &Path) -> Result<()> {
     eprintln!("   Check on-host firewalls (ufw, nftables, etc.) and any");
     eprintln!("   NAT/router between the two servers.");
     eprintln!();
-    eprintln!("3. Add users to the {PKG_NAME} group for CLI access:");
+    eprintln!("4. Add users to the {PKG_NAME} group for CLI access:");
     eprintln!("   sudo adduser USERNAME {PKG_NAME}");
     eprintln!();
-    eprintln!("4. Verify with: {PKG_NAME} status");
+    eprintln!("5. Verify with: {PKG_NAME} status");
     eprintln!("   Run on both servers after completing all steps.");
     eprintln!("   If the peer is unreachable, check the firewall first.");
     eprintln!();
