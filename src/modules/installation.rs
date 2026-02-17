@@ -350,16 +350,14 @@ pub fn postinst_configure_first_install(base_path: &Path) -> Result<()> {
     eprintln!();
     eprintln!("=== {PKG_NAME}: remaining setup ===");
     eprintln!();
-    eprintln!("1. Configure Postfix");
-    eprintln!("   sudo {PKG_NAME} configure-postfix");
+    eprintln!("1. Configure Postfix (IMPORTANT — do this now):");
     eprintln!();
-    eprintln!("   This shows what will change and asks before applying.");
+    eprintln!("       sudo {PKG_NAME} configure-postfix");
+    eprintln!();
+    eprintln!("   Shows what will change and asks before applying.");
     eprintln!("   Also add the alias_handler block to /etc/postfix/master.cf");
     eprintln!("   (see docs/installation.md for the exact lines).");
     eprintln!();
-    // Show the Postfix report inline so the admin can see
-    // what configure-postfix will do.
-    postfix_install_report(base_path);
     eprintln!("2. Exchange certificates with peer server");
     eprintln!("   Copy this server's {CONFIG_DIR}/server.crt");
     eprintln!("   to the peer server as {CONFIG_DIR}/peer.crt,");
@@ -409,27 +407,6 @@ pub fn postinst_configure_upgrade(base_path: &Path) -> Result<()> {
     Ok(())
 }
 
-/// Show Postfix configuration report during first install and direct admin
-/// to run `configure-postfix` to apply changes.
-fn postfix_install_report(base_path: &Path) {
-    eprintln!();
-
-    // Try to build and print the report. If postconf isn't available, just
-    // tell the admin to run configure-postfix later.
-    match super::configure_postfix::build_report(base_path) {
-        Ok(report) => {
-            super::configure_postfix::print_report(&report);
-        }
-        Err(e) => {
-            eprintln!("Could not query Postfix configuration: {e}");
-        }
-    }
-
-    eprintln!();
-    eprintln!("To apply Postfix configuration changes, run:");
-    eprintln!("  sudo {PKG_NAME} configure-postfix");
-    eprintln!();
-}
 
 // ── Prerm ────────────────────────────────────────────────────────────
 
