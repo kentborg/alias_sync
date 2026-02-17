@@ -449,7 +449,16 @@ pub fn postrm_purge(base_path: &Path) -> Result<()> {
     let config_dir = resolve_path(base_path, CONFIG_DIR);
     let var_lib_dir = resolve_path(base_path, VAR_LIB_DIR);
 
-    // 1. Remove config files.
+    // 1. Postfix cleanup FIRST: tell Postfix to stop referencing our
+    //    files before we delete them. Otherwise mail arriving between
+    //    file deletion and Postfix reload would hit missing .db files.
+    if command_exists("postconf")
+        && let Err(e) = super::configure_postfix::remove_postfix_config(base_path)
+    {
+        log::error!("Postfix cleanup failed: {e}");
+    }
+
+    // 2. Remove config files.
     let config_files = ["config.toml", SERVER_KEY, SERVER_CERT, PEER_CERT];
     for name in &config_files {
         let path = config_dir.join(name);
@@ -463,7 +472,7 @@ pub fn postrm_purge(base_path: &Path) -> Result<()> {
         let _ = fs::remove_dir(&config_dir);
     }
 
-    // 2. Remove data files.
+    // 3. Remove data files.
     // Derive filename from the ALIAS_FILE_PATH constant.
     let alias_basename = ALIAS_FILE_PATH
         .rsplit_once('/')
@@ -499,16 +508,9 @@ pub fn postrm_purge(base_path: &Path) -> Result<()> {
         let _ = fs::remove_dir(&var_lib_dir);
     }
 
-    // 3. Remove service user and group.
+    // 4. Remove service user and group.
     run_cmd_allow_failure("deluser", &["--quiet", "--system", PKG_NAME]);
     run_cmd_allow_failure("delgroup", &["--quiet", "--system", PKG_NAME]);
-
-    // 4. Postfix cleanup (best-effort).
-    if command_exists("postconf")
-        && let Err(e) = super::configure_postfix::remove_postfix_config(base_path)
-    {
-        log::error!("Postfix cleanup failed: {e}");
-    }
 
     Ok(())
 }

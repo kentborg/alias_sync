@@ -157,32 +157,106 @@ The postinst script performs these steps automatically:
 4. Generates a self-signed mTLS certificate (EC P-256, 10 years)
 5. Creates an empty alias file and builds its Postfix database
 6. Sets file ownership and permissions
+7. Prints a Postfix configuration report (what needs to change)
+8. Enables and starts the daemon via systemd
+9. Prints remaining manual steps and pauses for you to read them
 
-It then pauses to walk you through Postfix configuration.
-You will be making changes to two Postfix files in another
-terminal while the installer waits:
+The installer does **not** modify Postfix configuration. It prints
+a report showing what changes are needed and tells you to run
+`configure-postfix` as a separate step (Step 4 below). This
+separation means the installer cannot break your mail delivery
+even if something goes wrong.
 
-- `/etc/postfix/main.cf` — add the alias file to `alias_maps`
-  and `alias_database`; add a `transport_maps` entry
-- `/etc/postfix/master.cf` — add a pipe transport definition
-  for the alias handler
-- `/etc/postfix/transport` — route the special `makeaddress@`
-  address to the pipe transport (one line per e-mail domain the
-  server handles)
-
-The installer prints the exact values to use, including the
-current settings so you can see what to append.
-
-After Postfix configuration, the installer enables and starts
-the daemon via systemd. The daemon starts in degraded mode
-(no peer certificate yet) and will upgrade automatically once
-`peer.crt` is installed.
-
-Finally, the installer prints remaining manual steps and pauses
-for you to read them.
+The daemon starts in degraded mode (no peer certificate yet) and
+will upgrade automatically once `peer.crt` is installed.
 
 
-### Step 4: Exchange Certificates
+### Step 4: Configure Postfix
+
+After the package is installed, configure Postfix by running:
+
+    sudo alias_sync configure-postfix
+
+This command:
+
+1. Queries `mydestination` and `myhostname` from Postfix to
+   discover which domains this server handles
+2. Prints a numbered report showing every change it will make:
+   - Transport file entries (one `makeaddress@<domain>` line per
+     domain, written to `/etc/postfix/transport`)
+   - `alias_maps` — add the managed alias file
+   - `alias_database` — same
+   - `transport_maps` — add the transport file
+   - `master.cf` reminder (must be edited manually, see below)
+3. If something is already configured, it says so ("already
+   configured") and skips that item
+4. Prompts "Apply? [y/N]" — nothing changes until you say yes
+
+If you answer yes, it applies the changes in strict order:
+writes the transport file, runs `postmap` to compile the `.db`,
+sets the `postconf` values, and only then reloads Postfix. If
+any step fails, it stops immediately and does **not** reload
+Postfix, so your mail delivery is never disrupted by a partial
+configuration.
+
+**Review the report carefully.** Check that:
+
+- The listed domains match the domains this server handles
+- The `alias_maps` and `transport_maps` values look correct
+- There are no warnings about `makeaddress` conflicts
+
+You can run `configure-postfix` again at any time — it is
+idempotent. If everything is already configured, it reports
+"Nothing to do" and exits.
+
+
+#### Backing Out Postfix Changes
+
+If something goes wrong after applying, you can reverse the
+Postfix configuration changes manually:
+
+    sudo postconf "alias_maps = hash:/etc/aliases"
+    sudo postconf "alias_database = hash:/etc/aliases"
+    sudo postconf "transport_maps = "
+    sudo postfix reload
+
+This restores the Postfix defaults. Adjust the `alias_maps` and
+`alias_database` values if you had customized them before
+installing alias_sync (check the values that `configure-postfix`
+reported as "Current" before you applied).
+
+The transport file (`/etc/postfix/transport`) still has the
+managed entries, but with `transport_maps` cleared, Postfix
+ignores the file entirely. You can leave it or remove the
+managed block by hand.
+
+Once you are satisfied that mail is flowing normally, you can
+re-run `sudo alias_sync configure-postfix` to try again.
+
+
+#### master.cf (manual step)
+
+The `configure-postfix` command cannot modify `master.cf`
+(Postfix does not provide a tool for this). You must add the
+pipe transport definition manually. Add these lines to
+`/etc/postfix/master.cf`:
+
+    alias_handler  unix  -  n  n  -  -  pipe
+        flags=F user=alias_sync
+        argv=/usr/sbin/alias_sync pipe
+        --sasl-user ${sasl_username}
+        --sender ${sender}
+        --recipient ${recipient}
+
+Then reload Postfix:
+
+    sudo postfix reload
+
+If `master.cf` already has this block (e.g., from a previous
+install), you do not need to add it again.
+
+
+### Step 5: Exchange Certificates
 
 Each server generated its own certificate during installation.
 Copy each server's public certificate to the other server as
@@ -205,7 +279,7 @@ No restart is needed. Within 30 seconds the daemon will transition
 from degraded mode to healthy.
 
 
-### Step 5: Add Users to the Group
+### Step 6: Add Users to the Group
 
 Any user who should be able to create aliases via the CLI
 (`new-alias` subcommand) needs to be in the `alias_sync` group:
@@ -216,7 +290,7 @@ This is not needed for the e-mail path (pipe subcommand), which
 is invoked by Postfix as the `alias_sync` user.
 
 
-### Step 6: Verify
+### Step 7: Verify
 
 Run the status command on both servers:
 
@@ -230,7 +304,7 @@ A successful result confirms:
 - Both servers have the same alias file fingerprint
 
 If status reports the peer as unreachable, check the firewall
-(Step 2) and certificate exchange (Step 4) first.
+(Step 2) and certificate exchange (Step 5) first.
 
 
 ### Uninstallation
@@ -239,13 +313,26 @@ To remove the package and all its data:
 
     sudo dpkg --purge alias-sync
 
-The `postrm purge` script removes configuration files, data files,
-transaction files, and the `alias_sync` user and group. It also
-prints guidance for cleaning up Postfix configuration manually
-(removing alias file references, transport entries, and the pipe
-transport from `master.cf`).
+The `postrm purge` script:
 
-Remember to also:
+1. Cleans Postfix configuration first (before deleting files):
+   removes the managed entries from `/etc/postfix/transport`,
+   removes our entries from `alias_maps`, `alias_database`, and
+   `transport_maps` via `postconf`, and reloads Postfix
+2. Removes configuration files, data files, and transaction files
+3. Removes the `alias_sync` user and group
 
+The Postfix cleanup happens first so that Postfix stops
+referencing our files before they are deleted. This avoids a
+window where mail could hit missing `.db` files.
+
+All Postfix cleanup is best-effort: if any step fails (e.g.,
+Postfix is not installed), the purge continues and logs the error.
+
+You must still manually:
+
+- Remove the `alias_handler` block from `/etc/postfix/master.cf`
+  (there is no Postfix tool for modifying `master.cf`)
+- Run `sudo postfix reload` after editing `master.cf`
 - Close the firewall port opened in Step 2
 - Remove `peer.crt` from the other server (if desired)
