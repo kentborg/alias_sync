@@ -89,8 +89,29 @@ The fix was switching from `aarch64-unknown-linux-gnu` to
 glibc dependency. See
 `docs/development/postmortem-glibc-mismatch.md`.
 
-So the stunt failed twice. Whether the third attempt succeeds
-remains to be seen.
+The third attempt failed differently. The binary installed and ran
+correctly -- directories, config, certificates, daemon, all fine.
+But the postinst script told Postfix to use a transport table file
+that the installer never created. It printed instructions for the
+admin to create the file manually, used a placeholder domain
+requiring substitution, and silently ignored `postmap` failure
+before reloading Postfix. Postfix's `transport_maps` lookup failed
+for *every* message (not just ours), deferring all mail. A total
+outage on a production mail server, caused by the installer. See
+`docs/development/postmortem-transport-maps.md`.
+
+The fix was architectural: the program now owns the transport file
+entirely. A new `configure-postfix` subcommand queries Postfix for
+the server's domains, shows a report of every change it will make,
+and only applies after the admin confirms. It writes the transport
+file, runs `postmap`, verifies the `.db` exists, sets `postconf`
+values, and reloads Postfix -- but only if every preceding step
+succeeded. The installer no longer touches Postfix configuration
+at all; it prints the report and tells the admin to run
+`configure-postfix` as a separate step.
+
+So the stunt has failed three times. Whether the fourth attempt
+succeeds remains to be seen.
 
 ## Architecture
 
@@ -131,7 +152,7 @@ than throughput.
 ## Testing
 
 If the goal is to work correctly the first time, testing has to go
-well beyond "does it compile."  There are ~295 tests across four
+well beyond "does it compile."  There are ~314 tests across four
 layers:
 
 **Unit tests** in each library crate verify parsing, serialization,
@@ -153,8 +174,8 @@ confirm both servers end up with identical alias files.
 **Installation tests** build the actual `.deb` package, install it
 into a temporary root via `fakeroot dpkg --root`, and verify the
 full postinst sequence: user creation, directory setup, certificate
-generation, config file writing, and Postfix guidance output. Purge
-is tested too -- every file and user removed.
+generation, config file writing, and Postfix configuration report.
+Purge is tested too -- Postfix cleanup, file removal, user removal.
 
 **Cross-architecture tests** repeat the two-instance lifecycle using
 the arm64 cross-compiled `.deb`, with binaries running under
@@ -174,7 +195,10 @@ just ci    # fmt-check, lint, lint-release, test, test-deb,
 
 ## Project Status
 
-Feature-complete. All tests passing. Awaiting first real-world run.
+Feature-complete. All tests passing. Three installation attempts on
+production servers have failed (packaging bug, glibc mismatch, mail
+outage from missing transport file). Each failure led to a
+structural fix. Awaiting fourth attempt.
 
 ## License
 
