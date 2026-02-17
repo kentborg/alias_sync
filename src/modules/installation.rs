@@ -390,13 +390,6 @@ pub fn postinst_configure_first_install(base_path: &Path) -> Result<()> {
     eprintln!("   If the peer is unreachable, check the firewall first.");
     eprintln!();
 
-    if std::io::IsTerminal::is_terminal(&std::io::stdin()) {
-        eprint!("Press Enter to finish installation: ");
-        io::stderr().flush()?;
-        let mut input = String::new();
-        io::stdin().read_line(&mut input)?;
-    }
-
     Ok(())
 }
 

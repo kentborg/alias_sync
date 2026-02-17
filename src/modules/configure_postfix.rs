@@ -24,33 +24,46 @@ const BLOCK_END: &str = "# <<< alias_sync managed entries >>>";
 
 /// Filter `mydestination` domains to those we need transport entries for.
 ///
-/// Excludes: empty, `localhost`, starts with `$`, no dot (bare hostnames),
-/// exact match of `myhostname`. Deduplicates.
+/// Splits on commas and whitespace (Postfix accepts both). Excludes:
+/// empty, `localhost` and `localhost.*` variants, starts with `$`,
+/// bare hostnames (no dot), subdomains (more than one dot), exact
+/// match of `myhostname`. Deduplicates.
 pub fn filter_domains(mydestination: &str, myhostname: &str) -> Vec<String> {
     let mut seen = HashSet::new();
     let mut result = Vec::new();
 
-    for raw in mydestination.split(',') {
-        let domain = raw.trim().to_string();
+    // Postfix mydestination accepts both comma and whitespace separators.
+    // Split on commas first, then split each piece on whitespace.
+    for comma_part in mydestination.split(',') {
+        for token in comma_part.split_whitespace() {
+            let domain = token.to_string();
 
-        if domain.is_empty() {
-            continue;
-        }
-        if domain.eq_ignore_ascii_case("localhost") {
-            continue;
-        }
-        if domain.starts_with('$') {
-            continue;
-        }
-        if !domain.contains('.') {
-            continue;
-        }
-        if domain.eq_ignore_ascii_case(myhostname) {
-            continue;
-        }
-        let lower = domain.to_lowercase();
-        if seen.insert(lower) {
-            result.push(domain);
+            if domain.is_empty() {
+                continue;
+            }
+            if domain.eq_ignore_ascii_case("localhost")
+                || domain.to_lowercase().starts_with("localhost.")
+            {
+                continue;
+            }
+            if domain.starts_with('$') {
+                continue;
+            }
+            if !domain.contains('.') {
+                continue;
+            }
+            // Exclude subdomains (more than one dot) -- these are
+            // typically hostnames in mydestination, not mail domains.
+            if domain.chars().filter(|&c| c == '.').count() > 1 {
+                continue;
+            }
+            if domain.eq_ignore_ascii_case(myhostname) {
+                continue;
+            }
+            let lower = domain.to_lowercase();
+            if seen.insert(lower) {
+                result.push(domain);
+            }
         }
     }
 

@@ -15,8 +15,8 @@ fn test_filter_domains_basic() {
 
 #[test]
 fn test_filter_domains_excludes_myhostname() {
-    let result = filter_domains("mail.example.com, example.com", "mail.example.com");
-    assert_eq!(result, vec!["example.com"]);
+    let result = filter_domains("example.com, other.org", "example.com");
+    assert_eq!(result, vec!["other.org"]);
 }
 
 #[test]
@@ -54,8 +54,62 @@ fn test_filter_domains_all_excluded() {
 
 #[test]
 fn test_filter_domains_myhostname_case_insensitive() {
-    let result = filter_domains("Mail.Example.Com, other.org", "mail.example.com");
+    let result = filter_domains("Example.Com, other.org", "example.com");
     assert_eq!(result, vec!["other.org"]);
+}
+
+#[test]
+fn test_filter_domains_whitespace_separated() {
+    let result = filter_domains("localhost example.com other.org", "mail.example.com");
+    assert_eq!(result, vec!["example.com", "other.org"]);
+}
+
+#[test]
+fn test_filter_domains_mixed_comma_and_whitespace() {
+    let result = filter_domains(
+        "mail.example.com, localhost example.com other.org, extra.net",
+        "mail.example.com",
+    );
+    assert_eq!(result, vec!["example.com", "other.org", "extra.net"]);
+}
+
+#[test]
+fn test_filter_domains_excludes_localhost_variants() {
+    let result = filter_domains(
+        "localhost, localhost.localdomain, localhost.borg.org, example.com",
+        "mail.example.com",
+    );
+    assert_eq!(result, vec!["example.com"]);
+}
+
+#[test]
+fn test_filter_domains_excludes_subdomains() {
+    let result = filter_domains(
+        "example.com, rc.borg.org, mail2.borg.org, other.net",
+        "mail.example.com",
+    );
+    assert_eq!(result, vec!["example.com", "other.net"]);
+}
+
+#[test]
+fn test_filter_domains_realistic_mydestination() {
+    // Mixed commas/spaces, localhost variants, subdomains, bare hostnames.
+    let result = filter_domains(
+        "acme.org, localhost.localdomain, localhost widgets.net gadgets.com, \
+         rockets.com, dev.acme.org, mail.acme.org, staging.acme.org, \
+         localhost.acme.org, sprockets.com",
+        "mail.acme.org",
+    );
+    assert_eq!(
+        result,
+        vec![
+            "acme.org",
+            "widgets.net",
+            "gadgets.com",
+            "rockets.com",
+            "sprockets.com",
+        ]
+    );
 }
 
 // ── generate_transport_block ─────────────────────────────────────────
