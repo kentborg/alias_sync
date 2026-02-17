@@ -34,7 +34,9 @@
       "Bash(./postinst:*)",
       "Bash(rustup target list:*)",
       "Bash(cargo zigbuild:*)",
-      "Bash(rustup target add:*)"
+      "Bash(rustup target add:*)",
+      "Bash(du:*)",
+      "Bash(git config:*)"
     ]
   }
 }
