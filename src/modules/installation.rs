@@ -407,7 +407,6 @@ pub fn postinst_configure_upgrade(base_path: &Path) -> Result<()> {
     Ok(())
 }
 
-
 // ── Prerm ────────────────────────────────────────────────────────────
 
 /// Stop and disable the service. Called for all prerm actions.
