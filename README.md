@@ -59,8 +59,19 @@ install and first real execution. This includes:
 - First cross-compiled deploy to two production Raspberry Pi 4
   servers, 3,000 miles apart, works
 
-This is an unusual ambition for a non-trivial program (~15,000 lines
-of Rust across 4 workspace crates).
+This is an unusual ambition for a non-trivial program. The scale
+of the investment in getting it right before running it:
+
+- ~7,500 lines of non-test Rust across 4 workspace crates
+- ~5,400 lines of tests (323 test functions across four layers)
+- ~4,700 lines of specifications, most written before implementation began
+
+The specifications and tests were not afterthoughts. Writing 16
+detailed spec documents first meant that Claude and the human were
+working from the same model of the system. The tests -- unit,
+integration, two-instance, installation, and cross-architecture --
+were the mechanism for closing the gap between "it compiles" and
+"it works." Neither alone would have been sufficient.
 
 ### How It Went
 
@@ -191,7 +202,7 @@ than throughput.
 ## Testing
 
 If the goal is to work correctly the first time, testing has to go
-well beyond "does it compile."  There are ~314 tests across four
+well beyond "does it compile."  There are ~323 tests across four
 layers:
 
 **Unit tests** in each library crate verify parsing, serialization,
