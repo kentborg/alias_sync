@@ -1,13 +1,15 @@
 # I Tried the Impossible, and Failed
 
-I tried to create a non-trivial program that on its first run would be
-both complete and correct. I failed, as far as I know there was one
-runtime bug in version 1.0.0. (Yeah, yeah, there were also a couple install
-bugs. Installation is hard!)
+Using Claude Code and Rust, I tried to create a non-trivial program
+that on its first run would be both complete and correct. I failed, as
+far as I know there was *one* runtime bug in version 1.0.0, and even
+it wasn't an internal logic bug. (Yeah, yeah, there were also a couple
+install bugs. Installation is hard!)
 
-Version 1.0.4 seems to be running great.
+Version 1.0.4 is running great. No beta nor alpha versions were ever
+built.
 
-It was my first attempt, I'll do better next time.
+It was my first attempt at this, I'll do better next time.
 
 
 ## The Program
@@ -58,22 +60,21 @@ edges. I didn't get it all working until version 1.0.4.
 - Version 1.0.0 was packaged wrong, `dpkg` wasn't finding things in
   the `.deb` file.
 
-- Version 1.0.1 was better, all the parts were found, but it was built
-  against a version of libc that didn't match what was on the target
-  machine.
+- Version 1.0.1 was built against a version of libc that didn't match
+  what was on the target machine.
 
-- Version 1.0.2 didn't work because there are manual steps in the
-  installation, and the human doing the install (that was me) messed
-  up. There was also a design flaw in the installation that was good
-  to fix, but had the human been capable of following directions
-  there would have been one fewer version to get to working.
+- Version 1.0.2 didn't work because the human (that's me!) couldn't
+  follow instructions and did manual bits of the installation
+  wrong. There was also a potential silent error that was discovered
+  and fixed.
 
 - Version 1.0.3 installed, and the first time I could run it…it
   failed. An authorization check was checking the wrong parameter.
   
 - Version 1.0.4 worked!
 
-Arguably, there were three installation bugs and only one program bug.
+Arguably, there were three installation bugs and only one program bug,
+and even that was an integration bug. No logic bugs.
 
 
 ## The Process
@@ -81,29 +82,27 @@ Arguably, there were three installation bugs and only one program bug.
 This was possible because Claude Code is quite good (while still being
 an occasional idiot). 
 
-It was also possible because I squeezed Claude Code between two
-anvils.
+It was also possible because I squeezed Claude Code from two sides.
 
 On one side was the human, me, being a kind of micromanager who would
 drive any other human crazy.
 
 On the other side was the Rust compiler, and the Rust "linter",
-Clippy. They are very picky. If the compiler is happy there are large
+Clippy. They are very picky. If the compiler is happy, there are large
 categories of bugs which simply cannot exist in the program. Further,
-if Clippy is happy there are lots of "that is a bad idea" that have
-also been avoided.
+if Clippy is happy, there are lots of "that's a bad idea"-problems
+that have also been avoided.
 
 Rust programmers come to expect that after they have written a dozen
-or maybe a few dozen lines of code, and they do a run, the program
-will work the first time. Because Rust is so picky. This goal here was
-to have our 6,000 lines of code work first time.
+or more lines of code, and they do a run, the program will work the
+first time. Because Rust is so picky. This goal here was to have our
+6,000 lines of code work first time.
 
 In the end it was 7,500 lines of code, 5,400 lines of tests, and 4,700
-lines of specifications, and it worked, after installing and fixing
-one runtime bug.
+lines of specifications, and it version 1.0.4 worked.
 
 I have heard a new buzz-phrase recently "shift left", it seems to be
-the new "agile", from a random web page:
+the new "agile". From a randomish web page:
 
     moving tasks earlier (left) in the software development life cycle instead of waiting until later stages.
     
@@ -113,41 +112,15 @@ what unimportant things move right. Everything is a priority??
 No, everything cannot be a priority. If some things shift left, other
 things must shift right. What are they?
 
-In this case, coding. I didn't ask Claude to write any code until more
-than halfway through the process. I spent a lot of time on specs, and
+In this case, coding. 
+
+I didn't ask Claude to write any code until significantly more than
+halfway through the process. I spent a lot of time on specs, and
 because Claude can read `.md` files pretty well, Claude helped on
 organizing them in a way that would be efficient to implement, making
 sure they are self-consistent, spotting holes, etc. Before I declared
 1.0.0, I asked lots more questions, and a couple fatal bugs were found
 at that point. But not the last one.
-
-
-## Stylistic Battles
-
-I have frequently had discussions with fellow programmers where they
-ask "Why do you want to do that?", and then they tell me "You do not
-want to do that.", because something is odd, or not to their taste.
-
-When dealing with fellow humans such differences make for ongoing
-battles. But when working with Claude Code, no problem, right?
-
-Wrong.
-
-Claude won't scream at me for being stupid, but Claude was trained on
-all those other conventions, so though Claude wasn't screaming at me,
-I could hear in the back of my head the humans behind the LLM's
-training screaming at me that I was wrong. 
-
-And that training was telling Claude that I was wrong.
-
-One example: the installation and removal scripts in the `.deb` we
-built are supposed to be bash scripts. Everyone knows that. But I had
-Claude do them as Rust programs—that makes them more robust, at least
-slightly testable, plus I know how to read Rust code.
-
-So Claude did what I asked. But it would forget that was my decision
-unless I reminded it. Even when it shouuld have noticed we were
-already doing things oddly it could miss the point.
 
 
 ## Why This Worked
