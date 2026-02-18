@@ -119,7 +119,38 @@ user should be allowed to create aliases; the destination-match
 check was simply wrong. Three installation failures before the
 code itself got a chance to run -- and then it had a bug too.
 
-Whether the fifth attempt succeeds remains to be seen.
+The fifth attempt succeeded. A specially formatted message sent
+to the secondary server (low-priority MX) triggered the protocol,
+synchronized the new alias to the primary, and both servers
+received the confirmation e-mail. A test message sent to the new
+alias on the primary server was delivered correctly.
+
+### What the Failures Have in Common
+
+The stunt goal was not quite met. Four installation failures
+preceded any runtime execution, and the first runtime execution
+had a logic bug. The program worked correctly on the second run
+against production.
+
+Every failure happened at the same place: the boundary between
+code and the real-world environment. Tests are models --
+necessarily simpler than reality. The question is which
+simplifications are safe bets and which are not.
+
+The tar prefix bug: tested against dpkg, but against the wrong
+dpkg behavior -- fakeroot with lenient flags, more permissive
+than production. The model was wrong about how dpkg interprets
+tar headers.
+
+The glibc bug: qemu-user-static shares the host's libraries, not
+the target machine's. The model was wrong about what "running
+arm64 binaries" means.
+
+The transport_maps and pipe auth bugs: Postfix was never in the
+test environment at all -- only mock_commands stubs. A real
+Postfix instance in the test suite would have been possible, and
+might have caught both. Every simplification is a bet that the
+simplified thing doesn't matter. Some of those bets were wrong.
 
 ## Architecture
 
@@ -203,11 +234,11 @@ just ci    # fmt-check, lint, lint-release, test, test-deb,
 
 ## Project Status
 
-Feature-complete. All tests passing. Three installation attempts
-failed (packaging bug, glibc mismatch, mail outage from missing
-transport file). The fourth installed cleanly but hit the first
-runtime bug (auth check). Each failure led to a fix. Awaiting
-fifth attempt.
+Feature-complete. All tests passing. Deployed and working on both
+production Raspberry Pi servers. Four installation failures
+preceded first execution; the first runtime execution had a logic
+bug. The program worked correctly on the second run against
+production.
 
 ## License
 
