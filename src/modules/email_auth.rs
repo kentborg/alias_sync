@@ -1,8 +1,7 @@
-//! SASL validation: authentication present, destination matches caller.
+//! SASL validation: verify the submission is authenticated.
 //!
 //! Used by the pipe subcommand to verify that incoming alias-creation
-//! e-mails come from an authenticated user and that the alias destination
-//! matches the authenticated identity.
+//! e-mails come from an authenticated user (non-empty SASL username).
 
 /// Errors from SASL authentication validation.
 #[derive(Debug, thiserror::Error)]
@@ -11,31 +10,15 @@ pub enum AuthError {
     /// Caller should silently drop (exit 0) to prevent backscatter.
     #[error("unauthenticated submission")]
     Unauthenticated,
-
-    /// The alias destination does not match the authenticated user.
-    /// Caller should exit with EX_NOPERM (77).
-    #[error("destination '{destination}' does not match user '{sasl_user}'")]
-    DestinationMismatch {
-        sasl_user: String,
-        destination: String,
-    },
 }
 
-/// Validate that a pipe submission is authenticated and that the
-/// destination matches the authenticated user.
+/// Validate that a pipe submission is authenticated.
 ///
 /// - Empty `sasl_user` → [`AuthError::Unauthenticated`]
-/// - Mismatch (case-insensitive) → [`AuthError::DestinationMismatch`]
-pub fn validate_pipe_auth(sasl_user: &str, destination: &str) -> Result<(), AuthError> {
+/// - Non-empty → Ok (any authenticated user may create aliases)
+pub fn validate_pipe_auth(sasl_user: &str) -> Result<(), AuthError> {
     if sasl_user.is_empty() {
         return Err(AuthError::Unauthenticated);
-    }
-
-    if !sasl_user.eq_ignore_ascii_case(destination) {
-        return Err(AuthError::DestinationMismatch {
-            sasl_user: sasl_user.to_string(),
-            destination: destination.to_string(),
-        });
     }
 
     Ok(())

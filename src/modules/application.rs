@@ -692,20 +692,12 @@ pub fn handle_pipe(config: &Config, sasl_user: &str, sender: &str, recipient: &s
         .read_to_end(&mut email_bytes)
         .map_err(|e| PipeError::new(exitcode::TEMPFAIL, format!("failed to read stdin: {e}")))?;
 
-    // Authenticate.
-    match email_auth::validate_pipe_auth(sasl_user, recipient) {
+    // Authenticate: any SASL-authenticated user may create aliases.
+    match email_auth::validate_pipe_auth(sasl_user) {
         Ok(()) => {}
         Err(email_auth::AuthError::Unauthenticated) => {
             log::warn!("pipe: unauthenticated submission from {sender}, dropping");
             return Ok(PipeOutcome::SilentDrop);
-        }
-        Err(email_auth::AuthError::DestinationMismatch { .. }) => {
-            return Err(PipeError::new(
-                exitcode::NOPERM,
-                format!(
-                    "SASL user '{sasl_user}' not authorized to create aliases for '{recipient}'"
-                ),
-            ));
         }
     }
 
