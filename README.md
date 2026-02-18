@@ -110,8 +110,16 @@ succeeded. The installer no longer touches Postfix configuration
 at all; it prints the report and tells the admin to run
 `configure-postfix` as a separate step.
 
-So the stunt has failed three times. Whether the fourth attempt
-succeeds remains to be seen.
+The fourth attempt was the first where installation succeeded
+without incident. But once mail actually reached the program, it
+hit the first runtime bug: the pipe auth check compared the SASL
+login name (`kentborg`) against the full recipient address
+(`makeaddress@borg.org`), which can never match. Any authenticated
+user should be allowed to create aliases; the destination-match
+check was simply wrong. Three installation failures before the
+code itself got a chance to run -- and then it had a bug too.
+
+Whether the fifth attempt succeeds remains to be seen.
 
 ## Architecture
 
@@ -195,10 +203,11 @@ just ci    # fmt-check, lint, lint-release, test, test-deb,
 
 ## Project Status
 
-Feature-complete. All tests passing. Three installation attempts on
-production servers have failed (packaging bug, glibc mismatch, mail
-outage from missing transport file). Each failure led to a
-structural fix. Awaiting fourth attempt.
+Feature-complete. All tests passing. Three installation attempts
+failed (packaging bug, glibc mismatch, mail outage from missing
+transport file). The fourth installed cleanly but hit the first
+runtime bug (auth check). Each failure led to a fix. Awaiting
+fifth attempt.
 
 ## License
 
