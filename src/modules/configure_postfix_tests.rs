@@ -76,7 +76,7 @@ fn test_filter_domains_mixed_comma_and_whitespace() {
 #[test]
 fn test_filter_domains_excludes_localhost_variants() {
     let result = filter_domains(
-        "localhost, localhost.localdomain, localhost.borg.org, example.com",
+        "localhost, localhost.localdomain, localhost.example.com, example.com",
         "mail.example.com",
     );
     assert_eq!(result, vec!["example.com"]);
@@ -85,7 +85,7 @@ fn test_filter_domains_excludes_localhost_variants() {
 #[test]
 fn test_filter_domains_excludes_subdomains() {
     let result = filter_domains(
-        "example.com, rc.borg.org, mail2.borg.org, other.net",
+        "example.com, mx1.other.net, mx2.other.net, other.net",
         "mail.example.com",
     );
     assert_eq!(result, vec!["example.com", "other.net"]);
